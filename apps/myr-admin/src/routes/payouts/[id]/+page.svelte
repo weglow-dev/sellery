@@ -6,7 +6,6 @@
 	import { settle } from '$lib/mock/settle.svelte';
 	import type { PayoutNote } from '$lib/mock/types';
 	import { payModal } from '$lib/pay-modal.svelte';
-	import { app } from '$lib/state.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Chip from '$lib/components/Chip.svelte';
 	import CopyButton from '$lib/components/CopyButton.svelte';
@@ -14,10 +13,10 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import InfoRow from '$lib/components/InfoRow.svelte';
 	import MaskValue from '$lib/components/MaskValue.svelte';
-	import Modal from '$lib/components/Modal.svelte';
 	import PanelBtn from '$lib/components/PanelBtn.svelte';
 	import PayoutButtons from '$lib/components/PayoutButtons.svelte';
 	import SettleTable from '$lib/components/SettleTable.svelte';
+	import TaxModals, { taxModal } from '$lib/components/TaxModals.svelte';
 	import Timeline from '$lib/components/Timeline.svelte';
 
 	/** 지급 건 상세 — docs/myr-admin-screens.md §11-4 (시안 "MYR Admin PC" · "MYR Admin" detail 'payout' · 2026-11-30).
@@ -31,7 +30,6 @@
 	/** [수취 확인] — 세금계산서 확인 전 보류이고 서버가 확인을 받는 상태일 때만(낸 합계가 다르면 세금계산서 화면에서 다시 발행 요청) */
 	const canTax = $derived(!!p?.taxConfirm && !!tax?.actions.includes('confirm'));
 	const back = () => (history.length > 1 ? history.back() : goto('/payouts'));
-	let taxOpen = $state(false);
 
 	const NOTE: Record<PayoutNote['tone'], string> = {
 		red: 'border-danger/28 bg-danger/8 text-danger-fg',
@@ -81,7 +79,7 @@
 		<div class="flex flex-col gap-2">
 			<div class="flex gap-2">
 				<PayoutButtons {p} panel />
-				{#if canTax}<PanelBtn tone="primary" onclick={() => (taxOpen = true)}>수취 확인</PanelBtn>{/if}
+				{#if canTax}<PanelBtn tone="primary" onclick={() => tax && taxModal.show('confirm', tax.id)}>수취 확인</PanelBtn>{/if}
 			</div>
 			{#if p.recordLink}
 				<p class="flex items-center justify-center gap-1.5 pt-1 text-[13px] text-white/50">
@@ -91,6 +89,8 @@
 			{/if}
 		</div>
 	{/if}
+	<!-- 세금계산서 상세로(2026-11-30 · 승인번호 · 홈택스 대조 값 · 다시 제출 요청) -->
+	{#if p?.taxId}<a href="/tax/{p.taxId}" class="flex h-11 items-center justify-center gap-1.5 rounded-[14px] text-[13.5px] font-bold text-white/70 hover:bg-white/4 hover:text-fg">세금계산서 열기<Icon id="chev" size={15} sw={2.2} /></a>{/if}
 {/snippet}
 
 {#if !p}
@@ -143,17 +143,4 @@
 	</div>
 {/if}
 
-{#if taxOpen && tax}
-	<Modal
-		title="수취 확인"
-		desc="{tax.name} · {tax.firm} · {tax.month}"
-		ok="수취 확인"
-		info={tax.confirmNote ?? ''}
-		infoTone={tax.confirmNoteTone}
-		onclose={() => (taxOpen = false)}
-		onok={() => {
-			app.showToast(server.confirmTax(tax.id));
-			taxOpen = false;
-		}}
-	/>
-{/if}
+<TaxModals />
