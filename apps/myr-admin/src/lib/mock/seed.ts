@@ -174,13 +174,14 @@ export const seedPayouts = (): PayoutRaw[] => [
 	}),
 	P('c3', 98400, '카카오뱅크 ****2045', [{ product: '단백질 쉐이크 바닐라', month: '10월분', amount: 98400 }]),
 	P('c4', 74100, '우리 ****0198', [{ product: '비오틴 캡슐', month: '10월분', amount: 52600 }, { product: '세라마이드 앰플', month: '9월분 · 보류 해제', amount: 21500 }]),
+	// 계좌 확인 필요만 있는 건(보류 없음 · 크리에이터가 아직 계좌를 다시 내지 않음) — 시안 acct 사례
 	P('c5', 238500, '농협 ****2121', [{ product: '유산균 파우더', month: '10월분', amount: 238500 }], {
-		paid: { at: '11월 16일 오후 1:02', by: '자동 이체', manual: false },
+		fail: { kind: 'account', why: '예금주가 정산 계좌 정보와 달라요', at: '11월 16일 오후 1:02', holder: true },
 		tries: 1,
-		attempts: [{ at: '11월 16일 오후 1:02', result: '이체 완료', tone: 'grey', raw: 'SUCCESS · 거래번호 T20261116-00238' }],
+		attempts: [{ at: '11월 16일 오후 1:02', result: '실패 · 계좌 확인 필요', tone: 'red', raw: 'E4102 · ACCOUNT_HOLDER_MISMATCH · 지급 요청 MYR-2610-C5-1' }],
 		log: [
 			{ at: '11월 15일 오후 2:30', text: '세금계산서 확인 · 지급 대기', who: '운영 김지수' },
-			{ at: '11월 16일 오후 1:02', text: '자동 이체 완료 · 농협 ****2121', who: '자동' }
+			{ at: '11월 16일 오후 1:02', text: '자동 이체 실패 · 예금주 불일치 · 크리에이터에게 계좌 다시 입력 안내', who: '자동' }
 		]
 	}),
 	P('c6', 152300, '하나 ****1307', [{ product: '마그네슘 젤리', month: '10월분', amount: 152300 }], {
@@ -191,7 +192,7 @@ export const seedPayouts = (): PayoutRaw[] => [
 		]
 	}),
 	P('c7', 129600, '국민 ****8834', [{ product: '콜라겐 젤리 스틱', month: '10월분', amount: 129600 }], {
-		fail: { kind: 'account', why: '예금주가 정산 계좌 정보와 달라요', at: '11월 13일 오후 1:01' },
+		fail: { kind: 'account', why: '예금주가 정산 계좌 정보와 달라요', at: '11월 13일 오후 1:01', holder: true },
 		tries: 1,
 		attempts: [{ at: '11월 13일 오후 1:01', result: '실패 · 계좌 확인 필요', tone: 'red', raw: 'E4102 · ACCOUNT_HOLDER_MISMATCH' }],
 		log: [
@@ -261,14 +262,14 @@ export const seedPayouts = (): PayoutRaw[] => [
 	}),
 	P('c13', 143000, '하나 ****7107', [{ product: '어성초 진정 필름', month: '10월분', amount: 143000 }]),
 	P('c14', 96800, '케이뱅크 ****2271', [{ product: '러너 전해질 스틱', month: '10월분', amount: 96800 }], {
+		// 없는 계좌 · 크리에이터가 계좌 변경을 문의만 하고 아직 새 계좌를 내지 않음 → 사업자 · 정산 정보 확인 전(예금주 불일치만 계좌 확인 필요)
 		fail: { kind: 'account', why: '없는 계좌예요', at: '11월 13일 오후 1:01' },
-		opsHold: { memo: '크리에이터가 계좌 변경을 문의함 · 새 계좌 받을 때까지 보류', by: '운영 박서연 · 11월 14일 오전 10:12' },
 		tries: 1,
 		attempts: [{ at: '11월 13일 오후 1:01', result: '실패 · 계좌 확인 필요', tone: 'red', raw: 'E4101 · ACCOUNT_NOT_FOUND' }],
 		log: [
 			{ at: '11월 12일 오후 2:00', text: '세금계산서 확인 · 지급 대기', who: '운영 김지수' },
 			{ at: '11월 13일 오후 1:01', text: '자동 이체 실패 · 없는 계좌', who: '자동' },
-			{ at: '11월 14일 오전 10:12', text: '운영 보류 · 새 계좌 받을 때까지', who: '운영 박서연' }
+			{ at: '11월 14일 오전 10:12', text: '크리에이터가 계좌 변경을 문의함 · 파트너팀 톡으로 새 계좌 입력 안내', who: '운영 박서연' }
 		]
 	}),
 	P('c15', 153500, '농협 ****2143', [{ product: '산책 후 단백질 바', month: '10월분', amount: 101200 }, { product: '아르기닌 젤리', month: '10월분', amount: 52300 }], {

@@ -7,6 +7,7 @@
 	import { NOTE_CLS } from '$lib/tone';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Chip from '$lib/components/Chip.svelte';
+	import CopyButton from '$lib/components/CopyButton.svelte';
 	import DetailCard from '$lib/components/DetailCard.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import KV from '$lib/components/KV.svelte';
@@ -30,6 +31,23 @@
 		<p class="text-[30px] font-extrabold tracking-[-0.03em] tabular-nums">{won(p.amount)}</p>
 		{#if p.holdText}<p class="mt-2 text-[14px] font-semibold text-white/85">보류 이유 · {p.holdText}</p>{/if}
 		{#if p.note}<p class="mt-1.5 text-[13px] leading-[1.55] {NOTE_CLS[p.noteTone]}">{p.note}</p>{/if}
+		{#if p.checkGuide}
+			<div class="mt-3.5 rounded-[14px] bg-danger/10 px-4 pt-3.5 pb-3">
+				<p class="text-[13.5px] font-bold text-danger-fg">결과 확인 방법</p>
+				<ol class="mt-2 flex flex-col gap-1.5">
+					{#each p.checkGuide as g, i (i)}
+						<li class="flex gap-2 text-[13px] leading-[1.55] text-white/82"><span class="shrink-0 font-bold text-danger-fg tabular-nums">{i + 1}</span><span>{g}</span></li>
+					{/each}
+				</ol>
+				{#if p.tossRef}
+					<div class="mt-2.5 flex items-center gap-2 border-t border-white/8 pt-2.5 text-[13px]">
+						<span class="text-white/55">토스 요청 번호</span>
+						<span class="font-bold tabular-nums">{p.tossRef}</span>
+						<CopyButton text={p.tossRef} what="토스 요청 번호" />
+					</div>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -94,6 +112,7 @@
 					{:else if p.nextTry}
 						<KV k="다음 시도"><span class="text-accent">{p.nextTry}</span></KV>
 					{/if}
+					{#if p.tossRef}<KV k="토스 요청 번호"><span class="inline-flex items-center gap-2 tabular-nums">{p.tossRef}<CopyButton text={p.tossRef} what="토스 요청 번호" /></span></KV>{/if}
 					{#if p.fail?.check}<KV k="보낸 시각">{p.fail.check.sentAt}</KV>{/if}
 					{#if p.opsHold}<KV k="운영 보류 메모"><span class="text-danger-fg">{p.opsHold.memo}</span><span class="mt-0.5 block text-[12px] font-medium text-white/55">{p.opsHold.by}</span></KV>{/if}
 					{#if p.memo}<KV k="운영 메모">{p.memo}</KV>{/if}
