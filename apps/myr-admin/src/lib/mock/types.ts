@@ -78,7 +78,8 @@ export type CreatorTab = 'wait' | 'redo' | 'none' | 'toss' | 'ok' | 'stopped';
 /** 지급 실패 종류 — §11 표 (결과 확인 필요 · 운영 조치 필요 · 계좌 확인 필요 · 재시도 대기) */
 export type FailKind = 'check' | 'ops' | 'account' | 'retry';
 /** 지급 보류 이유 — 운영 보류 · 사업자 · 정산 정보 확인 전 · 토스 본인인증 전 · 세금계산서 확인 전 */
-export type HoldKind = 'ops' | 'settle' | 'toss' | 'tax';
+/** account — 예금주가 정산 계좌 정보와 달라 이체가 실패해 크리에이터가 계좌를 다시 내기를 기다림(2026-11-27 지급 실패 → 지급 보류 · 없는 계좌 등 다른 계좌 오류는 settle) */
+export type HoldKind = 'ops' | 'account' | 'settle' | 'toss' | 'tax';
 
 export interface PayoutLine {
 	product: string;
@@ -106,7 +107,8 @@ export interface PayoutRaw {
 	/** 송금 중 — 은행 답이 없으면 noReply(웹훅을 기다리며 매시간 자동 확인 · 기다린 시간 · 다음 확인 시각) */
 	sending: { at: string; noReply?: { waited: string; nextCheck: string } } | null;
 	/** 결과 확인 필요면 check(처음 보낸 시각) — at 은 운영에게 넘어온 시각(보낸 지 24시간) */
-	fail: { kind: FailKind; why: string; at: string; check?: { sentAt: string } } | null;
+	/** holder — 계좌 오류 중 예금주 불일치(이때만 보류 이유 "계좌 확인 필요" · 없는 계좌 등 나머지는 "사업자 · 정산 정보 확인 전" · 2026-11-27) */
+	fail: { kind: FailKind; why: string; at: string; check?: { sentAt: string }; holder?: boolean } | null;
 	opsHold: { memo: string; by: string } | null;
 	tries: number;
 	attempts: PayoutAttempt[];
@@ -120,6 +122,8 @@ export type PayoutAction = 'resend' | 'openCreator' | 'openTax' | 'hold' | 'rele
 export interface PayoutView extends PayoutRaw {
 	/** 토스 요청 번호(서버 myr_payouts.transfer_ref · 0127) — 토스에 한 번이라도 보낸 건만 · 상점관리자 조회 · 문의용 */
 	tossRef: string | null;
+	/** 결과 확인 필요 — 토스 응답이 없을 때 운영이 결과를 확인하는 순서(지급 건 상세 · 서버 문구) */
+	checkGuide: string[] | null;
 	name: string;
 	handle: string;
 	initial: string;
