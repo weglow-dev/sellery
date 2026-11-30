@@ -31,6 +31,7 @@
 		rightTone = 'plain',
 		rightSubTone = 'grey',
 		buttons,
+		btnW,
 		selected = false
 	}: {
 		href?: string;
@@ -53,6 +54,8 @@
 		rightTone?: 'plain' | 'grey' | Tone;
 		rightSubTone?: Tone;
 		buttons?: Snippet<[boolean]>;
+		/** PC 버튼 칸 폭(px · 시안 btnW) — 목록에 버튼 있는 줄이 하나라도 있으면 모든 줄이 같은 폭을 비워 둔다(버튼 없는 줄은 › 없이 빈칸) */
+		btnW?: number;
 		selected?: boolean;
 	} = $props();
 
@@ -124,8 +127,8 @@
 			{#if rightSub}<p class="mt-[3px] text-[12.5px] tabular-nums {NOTE_CLS[rightSubTone]}">{rightSub}</p>{/if}
 		</div>
 	{/if}
-	{#if buttons}
-		<div class="relative z-[1] flex shrink-0 justify-end gap-1.5">{@render buttons(false)}</div>
+	{#if buttons || btnW}
+		<div class="relative z-[1] flex shrink-0 justify-end gap-1.5" style:width={btnW ? `${btnW}px` : undefined}>{#if buttons}{@render buttons(false)}{/if}</div>
 	{:else if openable}
 		<span class="shrink-0 text-white/40" aria-hidden="true"><Icon id="chev" size={18} sw={2.2} /></span>
 	{/if}

@@ -476,6 +476,33 @@ class SettleServer {
 	}
 	readonly onlyOct = '시안에는 10월분 상세만 담았어요';
 
+	/** 지급 건 상세 "정산 내역"(시안 payoutParts) — 이 크리에이터의 정산 줄 전부 · 보류된 상품도 빼지 않고 "보류"로 */
+	payoutTable(creatorId: string): SettleTable {
+		const dash = (): TableCell => ({ t: '—', tone: 'dim' });
+		return {
+			title: '정산 내역',
+			cols: 'minmax(0,1.4fr) 86px 92px 84px 84px',
+			minW: 560,
+			head: [{ label: '상품' }, { label: '정산금', right: true }, { label: '상계', right: true }, { label: '환급', right: true }, { label: '지급액', right: true }],
+			rows: this.lines
+				.filter((l) => l.creatorId === creatorId)
+				.map((l): TableRow => {
+					const name = productOf(l.productId).name;
+					if (l.hold) return { cells: [{ t: name, w: 'semi', sub: l.fixed ? `보류 · 제조금액 입력 완료 · ${NEXT_DAY} 정산에서 지급` : '보류 · 제조금액 확인 중', subTone: 'red' }, { t: won(l.settle) }, dash(), dash(), { t: '보류', tone: 'red', w: 'bold' }] };
+					return {
+						cells: [
+							{ t: name, w: 'semi', sub: l.refund ? `정산 뒤 환불 ${won(-l.refund)}` : undefined },
+							{ t: won(l.settle) },
+							l.offset ? { t: won(-l.offset) } : dash(),
+							l.dep ? { t: `+${won(l.dep)}` } : dash(),
+							{ t: won(l.pay), w: 'semi' }
+						]
+					};
+				}),
+			empty: '정산 내역이 없어요'
+		};
+	}
+
 	round(month: string): RoundDetail | null {
 		if (month !== '10') return null;
 		const { tot, pays, paid, paidSum, pct } = this.octTotals;
