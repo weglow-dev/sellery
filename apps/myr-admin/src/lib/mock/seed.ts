@@ -244,7 +244,9 @@ export const seedPayouts = (): PayoutRaw[] => [
 	}),
 	P('c11', 164900, '국민 ****2019', [{ product: '그린 클렌즈 주스 파우더', month: '10월분', amount: 164900 }], {
 		// 은행 답 없음 — 결과 확인 필요로 바로 보내지 않고 송금 중으로 웹훅을 기다리며 매시간 자동 확인(§11)
-		sending: { at: '11월 17일 오전 10:05', noReply: { waited: '15분째', nextCheck: '오전 11:05' } },
+		sending: { at: '11월 17일 오전 10:05', why: '한도 조정 뒤 다시 보내기', noReply: { waited: '15분째', nextCheck: '오전 11:05' } },
+		// 목 — [결과 조회] 첫 번째는 토스가 응답하지 않고(TIMEOUT) 두 번째에 이체 완료로 확인된다
+		queryQueue: ['TIMEOUT', 'COMPLETED'],
 		tries: 2,
 		attempts: [
 			{ at: '11월 16일 오후 1:02', result: '실패 · 운영 조치 필요', tone: 'red', raw: 'FAILED · 일일 이체 한도 초과' },

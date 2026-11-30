@@ -20,6 +20,9 @@ import type {
 	HomeStep,
 	NavBadge,
 	PayoutAction,
+	PayoutListTab,
+	PayoutNote,
+	PayoutQueryResult,
 	PayoutRaw,
 	PayoutTab,
 	PayoutView,
@@ -38,14 +41,27 @@ const me = () => `${ME.role} ${ME.name}`;
 const runDay = () => (NOW.beforeRun ? '오늘' : NOW.nextBizDay);
 
 /** 용어집(§1-3) — 운영 콘솔 이름 */
-export const FAIL_META: Record<FailKind, { label: string; tone: Tone; what: string; auto: string }> = {
-	check: { label: '결과 확인 필요', tone: 'red', what: '하루 넘게 확인했지만 은행이 답을 안 줘요', auto: '지급대행에 확인하고 지급 완료 기록으로 남겨요' },
-	ops: { label: '운영 조치 필요', tone: 'red', what: '이체 한도 초과 같은 운영 쪽 문제예요', auto: '다시 보내지 않아요 · 한도를 조정한 뒤 다시 보내요' },
-	account: { label: '계좌 확인 필요', tone: 'red', what: '예금주 불일치 · 없는 계좌예요', auto: '크리에이터가 계좌를 다시 입력하고 확인되면 다음 자동 이체(영업일 오후 1시)에 보내요' },
-	retry: { label: '재시도 대기', tone: 'orange', what: '은행 점검처럼 잠깐 안 됐어요', auto: '다음 자동 이체(영업일 오후 1시)에 다시 보내요' }
+/** 시안 2026-11-30 — 재시도 대기는 민트(자동이라 운영 할 일 없음) · 계좌 확인 필요는 주황(지급 보류 상태 칩) */
+export const FAIL_META: Record<FailKind, { label: string; tone: Tone }> = {
+	check: { label: '결과 확인 필요', tone: 'red' },
+	ops: { label: '운영 조치 필요', tone: 'red' },
+	account: { label: '계좌 확인 필요', tone: 'orange' },
+	retry: { label: '재시도 대기', tone: 'mint' }
 };
-const HOLD_LABEL: Record<HoldKind, string> = { ops: '운영팀 확인 중', account: '계좌 확인 필요', settle: '사업자 · 정산 정보 확인 전', toss: '토스 본인인증 전', tax: '세금계산서 확인 전' };
-const HOLD_ORDER: HoldKind[] = ['ops', 'account', 'settle', 'toss', 'tax'];
+const HOLD_LABEL: Record<HoldKind, string> = { ops: '운영 보류', account: '계좌 확인 필요', settle: '사업자 · 정산 정보 확인 전', tax: '세금계산서 확인 전', toss: '토스 본인인증 전', kyc: '토스 추가 인증 전' };
+/** 결과 확인 필요 — 다시 보내면 두 번 나갈 수 있어 먼저 토스에서 실제 결과를 확인한다(§11-3 · 다시 보내기 없음) */
+const CHECK_GUIDE = [
+	'토스페이먼츠 상점관리자의 지급대행 내역에서 토스 요청 번호로 이 지급을 찾아요',
+	'"지급 완료"면 [지급 완료 기록]을 눌러 이체된 날을 남겨요',
+	'"실패" · "취소"면 그대로 두세요 — 매시간 자동 확인이 받아서 재시도 대기로 바꾸고 다음 영업일 오후 1시에 다시 보내요',
+	'상점관리자에도 "처리 중"이면 토스페이먼츠 고객센터에 토스 요청 번호로 문의해요',
+	'결과를 확인하기 전에는 직접 다시 이체하지 마세요 — 두 번 지급될 수 있어요'
+];
+/** 9월분 — 모두 자동 이체돼 지급 건 목록은 비어 있다(목) */
+const PAY_MONTHS = [
+	{ id: '10월분', sub: '11월 1일 계산' },
+	{ id: '9월분', sub: '10월 1일 계산' }
+];
 /** 토스 바로지급(EXPRESS) 접수 시간 밖에 [다시 보내기]를 누르면 — 영업일 08:00~15:00 만 받는다 */
 const EXPRESS_CLOSED = '토스 바로지급은 영업일 오전 8시~오후 3시에만 받아요';
 const SETTLE_CHIP: Record<CreatorRaw['settle'], Chip> = {
@@ -82,8 +98,8 @@ class MockServer {
 		return this.taxesRaw.find((t) => t.creatorId === creatorId) ?? null;
 	}
 
-	/** 보류 이유 — 운영 보류 → 사업자 정보 → 토스 본인인증 → 세금계산서 순(0102 myr_payout_hold_reasons 자리).
-	 *  토스 본인인증 전 = 토스 셀러가 APPROVAL_REQUIRED · KYC_REQUIRED — 그대로 보내면 토스가 FORBIDDEN_SELLER_PAYOUT 으로 거절(묶음 전체 실패)이라 실행에 담지 않는다.
+	/** 보류 이유 — 운영 보류 → 계좌 → 사업자 정보 → 세금계산서 → 토스 순(0102 myr_payout_hold_reasons 자리).
+	 *  토스 본인인증 전(APPROVAL_REQUIRED) · 토스 추가 인증 전(KYC_REQUIRED) — 그대로 보내면 토스가 FORBIDDEN_SELLER_PAYOUT 으로 거절(묶음 전체 실패)이라 실행에 담지 않는다.
 	 *  사업자 정보 확인 전이면 아직 토스 등록 전이라 사업자 정보 이유만 */
 	private holdKinds(p: PayoutRaw): HoldKind[] {
 		if (!p.amount || p.paid) return [];
@@ -93,9 +109,10 @@ class MockServer {
 		// 계좌 오류로 이체 실패 — 예금주 불일치면 계좌 확인 필요 · 없는 계좌 · 계좌 변경 문의 등 나머지는 사업자 · 정산 정보 확인 전(다시 내도 사업자 · 정산 정보 확인 전)
 		const acctFail = p.fail?.kind === 'account' && c.settle === 'ok';
 		if (acctFail && p.fail?.holder) k.push('account');
-		if (c.settle !== 'ok' || (acctFail && !p.fail?.holder)) k.push('settle');
-		else if (this.tossPending(c)) k.push('toss');
+		const settleHold = c.settle !== 'ok' || (acctFail && !p.fail?.holder);
+		if (settleHold) k.push('settle');
 		if (this.taxOf(p.creatorId)?.status !== 'ok') k.push('tax');
+		if (!settleHold && this.tossPending(c)) k.push(c.toss === 'KYC_REQUIRED' ? 'kyc' : 'toss');
 		return k;
 	}
 
@@ -126,90 +143,87 @@ class MockServer {
 		const fail = p.paid || p.sending ? null : p.fail;
 		/** 지급 실패 탭에 보일 실패 — 계좌 확인 필요는 실패가 아니라 보류(크리에이터를 기다림 · 2026-11-27) */
 		const failTab = fail && fail.kind !== 'account' ? fail : null;
+		/** 보류 이유 칩 · 안내 — 계좌 확인 필요는 상태 칩 자리에 */
+		const reasons = holds.filter((h) => h !== 'account');
 		const tabs: PayoutTab[] = [];
-		const chips: Chip[] = [];
-		let note: string | null = null;
-		let noteTone: Tone = 'plain';
+		const head: Chip[] = [];
+		const notes: PayoutNote[] = [];
 		const actions: PayoutAction[] = [];
-		let nextTry: string | null = null;
-		// 토스 지급 가능 금액이 모자라 이번 실행에서 빠지는 건 — 다음 영업일(오늘 실행 전이면 NOW.nextBizDay)
-		const deferred = this.runPlan.defer.includes(p.id);
-		const deferDay = NOW.nextBizDay;
-		const deferNote = `토스 지급 가능 금액이 모자라 ${deferDay} 오후 1시에 보내요 · 토스 정산이 들어오면 자동으로`;
+		let meta = '';
+		// 토스 지급 가능 잔액이 모자라 이번 실행에서 빠지는 지급 대기 건(시안 "잔액 부족" 칩 · 운영 할 일 없음)
+		const short = this.runPlan.defer.includes(p.id);
+		const day = runDay();
+		const paidText = p.paid ? `${p.paid.by} · ${p.paid.at}` : '—';
 
 		if (!p.amount) {
 			tabs.push('none');
-			chips.push({ label: '지급 없음', tone: 'grey' });
-			note = '정산금이 전부 제조금액 상계에 쓰였어요';
+			head.push({ label: '지급 없음', tone: 'grey' });
+			notes.push({ tone: 'grey', text: '정산금이 전부 제조금액 상계에 쓰여 지급할 금액이 없어요' });
 		} else if (p.paid) {
 			tabs.push('paid');
-			chips.push({ label: '지급 완료', tone: 'grey' });
-			note = `${p.paid.at} · ${p.paid.by}`;
-			if (p.paid.manual) actions.push('cancelPaid');
+			head.push({ label: '지급 완료', tone: 'grey' });
+			meta = paidText;
 		} else if (p.sending) {
 			tabs.push('sending');
-			chips.push({ label: '송금 중', tone: 'mint' });
-			// 은행 답 없음은 바로 결과 확인 필요로 보내지 않는다 — 웹훅을 기다리며 매시간 자동 확인 · 24시간이 지나도 모르면 운영에게(§11)
+			head.push({ label: '송금 중', tone: 'orange' });
+			meta = `${p.sending.at} · ${p.sending.why ?? '토스 처리 중'}`;
 			const nr = p.sending.noReply;
-			note = nr ? `은행이 아직 답을 안 줬어요 · ${nr.waited} · 매시간 자동으로 확인해요 · 다음 확인 ${nr.nextCheck}` : `은행 처리 중이에요 · ${p.sending.at} 보냄`;
-			noteTone = nr ? 'orange' : 'mint';
+			notes.push({ tone: 'grey', text: `송금 중 · 토스가 처리하고 있어요 결과가 나오면 자동으로 바뀌어요${nr ? ` · 은행이 아직 답을 안 줘서 매시간 자동으로 확인해요(${nr.waited} · 다음 확인 ${nr.nextCheck})` : ''}` });
+			actions.push('query');
 		} else {
-			if (failTab) {
-				tabs.push('fail');
-				chips.push({ label: FAIL_META[failTab.kind].label, tone: FAIL_META[failTab.kind].tone });
-			}
-			if (holds.length) {
-				tabs.push('hold');
-				chips.push({ label: '지급 보류', tone: 'red' });
-				// 보류 이유 칩 — 계좌 확인 필요만 따로 표기(다른 이유는 안내 줄)
-				if (holds.includes('account')) chips.push({ label: HOLD_LABEL.account, tone: 'red' });
-			}
-			if (failTab && holds.length) {
-				note = '보류 중이라 자동으로 다시 보내지 않아요';
-				noteTone = 'red';
-			} else if (fail?.kind === 'account' && !holds.includes('ops')) {
-				// 계좌 확인 필요(보류) — 다시 냈으면 정산 정보 확인 대기 안내 · 아직이면 실패 원인 + 할 일
-				note = c.settle === 'wait' ? '크리에이터가 계좌를 다시 입력했어요 — 정산 정보를 확인하면 다음 자동 이체(영업일 오후 1시)에 보내요' : `${fail.why} · 크리에이터가 ${fail.holder ? '계좌를 다시' : '새 계좌를'} 입력하면 정산 정보 확인 뒤 다음 영업일 오후 1시에 자동으로 보내요`;
-				noteTone = c.settle === 'wait' ? 'orange' : 'red';
-			} else if (failTab) {
-				const fail = failTab;
-				if (fail.kind === 'check') {
-					note = `${fail.why} · 토스 상점관리자에서 토스 요청 번호로 결과를 확인해 주세요`;
-					noteTone = 'red';
-				} else if (fail.kind === 'retry') {
-					nextTry = `${deferred ? deferDay : runDay()} 오후 1시`;
-					note = deferred ? `${p.tries}번 시도 · ${deferNote}` : `${p.tries}번 시도 · ${nextTry}에 자동으로 다시 보내요`;
-					noteTone = 'orange';
-				} else {
-					note = `${fail.why} · 조치한 뒤 다시 보내거나 다음 자동 이체를 기다려요`;
-					noteTone = 'red';
-				}
-			} else if (holds.length) {
-				note = holds.includes('ops')
-					? (p.opsHold?.memo ?? null)
-					: holds.length === 1 && holds[0] === 'toss'
-						? '크리에이터가 토스 본인인증을 하면 자동으로 지급 대기가 돼요'
-						: '정보가 확인되면 자동으로 지급 대기가 돼요';
-				noteTone = holds.includes('ops') ? 'red' : 'plain';
-			} else {
-				tabs.push('ready');
-				chips.push({ label: '지급 대기', tone: 'mint' });
-				note = deferred ? deferNote : `${runDay()} 오후 1시에 자동으로 보내요`;
-				noteTone = deferred ? 'orange' : 'mint';
+			if (failTab) tabs.push('fail');
+			if (holds.length) tabs.push('hold');
+			if (!failTab && !holds.length) tabs.push('ready');
+
+			// 상태 칩 — 실패 종류 · 계좌 확인 필요(주황) · 지급 보류 · 지급 대기(+잔액 부족)
+			if (failTab) head.push({ label: FAIL_META[failTab.kind].label, tone: FAIL_META[failTab.kind].tone });
+			else if (holds.includes('account')) head.push({ label: HOLD_LABEL.account, tone: 'orange' });
+			else if (holds.length) head.push({ label: '지급 보류', tone: 'red' });
+			else {
+				head.push({ label: '지급 대기', tone: 'mint' });
+				if (short) head.push({ label: '잔액 부족', tone: 'orange' });
 			}
 
-			// 줄 끝 버튼 — §11-1 (실패 버튼이 먼저 · 보류 중이면 다시 보내기 없음)
-			// 결과 확인 필요 — 다시 보내기 없음 · 지급 완료 기록이 주 버튼(맨 앞에 두면 버튼으로 보인다)
-			if (fail?.kind === 'check') actions.push('record');
-			if (fail?.kind === 'ops' && !holds.length) actions.push('resend');
-			if (holds.includes('account') || holds.includes('settle') || holds.includes('toss')) actions.push('openCreator');
-			if (holds.includes('ops')) actions.push('release');
-			if (holds.includes('tax')) actions.push('openTax');
-			if (!holds.includes('ops') && (tabs.includes('ready') || fail?.kind === 'retry')) actions.push('hold');
-			if (fail?.kind === 'ops') actions.push('record');
+			// 목록 메타 — 실패 시각 · 사유(재시도 · 조회 기록) / 운영 보류 메모 / 다음 이체 / 새로 낸 정산 정보
+			if (fail) {
+				const q = p.queries?.length ?? 0;
+				const tail = failTab?.kind === 'retry' ? (holds.length ? ' · 보류 중이라 자동 재시도 안 함' : ' · 다음 영업일 오후 1시 자동 재시도') : failTab?.kind === 'check' && q ? ` · 조회 ${q}번 · 아직 결과 없음` : '';
+				meta = `${fail.at} · ${fail.why}${tail}`;
+			} else if (p.opsHold) meta = `메모 · ${p.opsHold.memo}`;
+			else if (!holds.length) meta = short ? '잔액이 채워지면 자동 이체' : `${day} 오후 1시 자동 이체`;
+			else if (c.settle === 'wait' && c.biz) meta = `${c.biz.submittedAt} · ${c.resubmitNote ?? '새로 낸 정산 정보 확인 대기'}`;
+
+			// 상세 안내 — 보류 이유 목록(토스 인증이 먼저) → 실패 안내 → 지급 대기
+			if (reasons.length) {
+				const TOSS_SAY: Partial<Record<HoldKind, string>> = { toss: '크리에이터가 토스 본인인증을 하면 자동으로 지급 대기가 돼요', kyc: '크리에이터가 토스 추가 인증(KYC)을 마치면 자동으로 지급 대기가 돼요' };
+				const sorted = [...reasons].sort((a, b) => Number(!!TOSS_SAY[b]) - Number(!!TOSS_SAY[a]));
+				notes.push({ tone: 'red', list: sorted.map((h) => TOSS_SAY[h] ?? (h === 'ops' && p.opsHold ? `운영 보류 · ${p.opsHold.memo}` : HOLD_LABEL[h])) });
+			}
+			if (fail?.kind === 'check') {
+				notes.push({ tone: 'red', text: '하루 넘게 확인했지만 토스 응답이 없어요 · 토스 상점관리자에서 결과를 확인해 주세요' });
+				notes.push({ tone: 'red', title: '결과 확인 방법', nums: CHECK_GUIDE, foot: p.tries ? { k: '토스 요청 번호', v: this.tossRef(p) } : undefined });
+			} else if (fail?.kind === 'ops') {
+				notes.push({ tone: 'red', text: `${fail.why} · ${fail.safe ? '돈이 나가지 않았어요 — 다시 보내도 두 번 지급되지 않아요' : '조치한 뒤 다시 보내거나 다음 자동 이체를 기다려요'}` });
+			} else if (fail?.kind === 'account' && !holds.includes('ops')) {
+				// 계좌 확인 필요(보류) — 다시 냈으면 정산 정보 확인 대기 · 아직이면 실패 원인 + 할 일
+				notes.push({ tone: 'orange', text: c.settle === 'wait' ? '크리에이터가 계좌를 다시 입력했어요 — 정산 정보를 확인하면 다음 자동 이체(영업일 오후 1시)에 보내요' : `${fail.why} · 크리에이터가 ${fail.holder ? '계좌를 다시' : '새 계좌를'} 입력하면 정보 확인 뒤 영업일 오후 1시에 자동으로 보내요` });
+			} else if (fail?.kind === 'retry') {
+				notes.push({ tone: 'grey', text: holds.length ? `${fail.why} · 보류 중이라 자동 재시도를 하지 않아요` : `${p.tries}번 시도 · 영업일 오후 1시에 자동으로 다시 보내요` });
+			} else if (!holds.length) {
+				notes.push(short ? { tone: 'orange', text: '토스 지급 가능 잔액이 모자라요 · 잔액이 채워지면 영업일 오후 1시에 자동으로 보내요' } : { tone: 'grey', text: `지급 대기 · ${day} 오후 1시에 자동으로 이체돼요` });
+			}
+
+			// 버튼(시안 payActs) — 실패 종류별 하나 · 송금 중 [결과 조회] · 지급 대기 [운영 보류] · 보류 [보류 해제] 또는 [크리에이터 열기]
+			if (failTab?.kind === 'check') actions.push('record');
+			else if (failTab?.kind === 'ops') actions.push('resend');
+			else if (failTab?.kind === 'retry') {
+				if (p.opsHold) actions.push('release');
+			} else if (!holds.length) actions.push('hold');
+			else actions.push(p.opsHold ? 'release' : 'openCreator');
 		}
 
 		const left = holds.filter((h) => h !== 'ops');
+		const tax = this.taxOf(p.creatorId);
 		return {
 			...p,
 			name: c.name,
@@ -219,32 +233,29 @@ class MockServer {
 			tabs,
 			failKind: fail?.kind ?? null,
 			holdKinds: holds,
-			chips,
+			chips: [...head, ...reasons.map((h): Chip => ({ label: HOLD_LABEL[h], tone: 'red' }))],
+			headChips: head,
+			meta,
 			holdText: holds.length ? holds.map((h) => HOLD_LABEL[h]).join(' · ') : null,
-			note,
-			noteTone,
-			nextTry,
+			notes,
 			actions,
-			releaseLeft: holds.includes('ops') && left.length ? `해제해도 ${left.map((h) => HOLD_LABEL[h]).join(' · ')}이라 계속 보류돼요` : null,
-			taxId: this.taxOf(p.creatorId)?.id ?? null,
-			linesText: `${p.lines.length}줄${p.lines.some((l) => l.month.includes('보류 해제')) ? ' · 지난 달 보류분 포함' : ''}`,
+			taxConfirm: holds.includes('tax') && tax?.status === 'chk',
+			recordLink: failTab?.kind === 'ops',
+			releaseLeft: holds.includes('ops') ? (left.length ? `운영 보류를 풀어도 ${left.map((h) => HOLD_LABEL[h]).join(' · ')}이라 계속 지급 보류예요` : `보류를 풀면 바로 지급 대기로 바뀌고 ${day} 오후 1시에 자동 이체돼요`) : null,
+			taxId: tax?.id ?? null,
 			// 토스 요청 번호(목 — 시안 payRef 형식) · 시도가 없으면 없음
-			tossRef: p.tries ? `MYR-2610-${p.creatorId.toUpperCase()}-${p.tries}` : null,
-			// 결과 확인 필요 — 다시 보내면 두 번 나갈 수 있어 먼저 토스에서 실제 결과를 확인한다(§11-3 · 다시 보내기 없음)
-			checkGuide:
-				fail?.kind === 'check'
-					? [
-							'토스페이먼츠 상점관리자의 지급대행 내역에서 토스 요청 번호로 이 지급을 찾아요',
-							'"지급 완료"면 [지급 완료 기록]을 눌러 이체된 날을 남겨요',
-							'"실패" · "취소"면 그대로 두세요 — 매시간 자동 확인이 받아서 재시도 대기로 바꾸고 다음 영업일 오후 1시에 다시 보내요',
-							'상점관리자에도 "처리 중"이면 토스페이먼츠 고객센터에 토스 요청 번호로 문의해요',
-							'결과를 확인하기 전에는 직접 다시 이체하지 마세요 — 두 번 지급될 수 있어요'
-						]
-					: null
+			tossRef: p.tries ? this.tossRef(p) : null,
+			accountRaw: c.biz ? `${c.biz.bank} ${c.biz.account}` : p.account,
+			holder: c.biz?.holder ?? '—',
+			paidText,
+			short
 		};
 	};
+	private tossRef(p: PayoutRaw) {
+		return `MYR-2610-${p.creatorId.toUpperCase()}-${p.tries}`;
+	}
 
-	/** 지급 목록 — 실패(결과 확인 → 운영 조치 → 재시도) · 보류(계좌 확인 필요 포함) · 대기 · 송금 중 · 완료 · 없음 순 */
+	/** 지급 목록 — 실패(결과 확인 → 운영 조치 → 재시도) · 보류 · 대기 · 송금 중 · 완료 · 없음 순 */
 	get payouts(): PayoutView[] {
 		const rank = (v: PayoutView) => {
 			const f: Record<FailKind, number> = { check: 0, ops: 1, account: 2, retry: 3 };
@@ -255,55 +266,50 @@ class MockServer {
 		return this.payoutsRaw.map(this.payoutView).sort((a, b) => rank(a) - rank(b));
 	}
 
-	payoutTabs() {
-		const v = this.payouts;
-		const n = (t: PayoutTab) => v.filter((x) => x.tabs.includes(t)).length;
-		const fk = (k: FailKind) => v.filter((x) => x.failKind === k).length;
-		const hk = (k: HoldKind) => v.filter((x) => x.holdKinds.includes(k)).length;
+	/** 지급 목록 탭(시안) — 지급 실패 · 지급 보류(빨간 숫자) · 지급 대기(+송금 중) · 지급 완료(+지급 없음) · 전체. 실패가 있으면 실패가 기본 */
+	private static LIST_TABS: { id: PayoutListTab; name: string; of: PayoutTab[] | null; hot?: boolean }[] = [
+		{ id: 'fail', name: '지급 실패', of: ['fail'], hot: true },
+		{ id: 'hold', name: '지급 보류', of: ['hold'], hot: true },
+		{ id: 'ready', name: '지급 대기', of: ['ready', 'sending'] },
+		{ id: 'paid', name: '지급 완료', of: ['paid', 'none'] },
+		{ id: 'all', name: '전체', of: null }
+	];
+	payoutList({ month, tab, q }: { month: string; tab: string; q: string }) {
+		const oct = month === '10월분';
+		const all = oct ? this.payouts : [];
+		const inTab = (t: (typeof MockServer.LIST_TABS)[number]) => (v: PayoutView) => !t.of || v.tabs.some((x) => t.of!.includes(x));
+		const tabs = MockServer.LIST_TABS.map((t) => ({ id: t.id, name: t.name, count: all.filter(inTab(t)).length, hot: t.hot }));
+		const defaultTab: PayoutListTab = all.some((v) => v.tabs.includes('fail')) ? 'fail' : 'hold';
+		const cur = MockServer.LIST_TABS.find((t) => t.id === tab) ?? MockServer.LIST_TABS.find((t) => t.id === defaultTab)!;
+		const s = q.trim().toLowerCase();
+		const rows = all.filter(inTab(cur)).filter((v) => !s || `${v.name}${v.handle}`.toLowerCase().includes(s));
+		const m = this.monthSummary;
+		const EMPTY: Record<PayoutListTab, string> = { fail: '실패한 지급 건이 없어요', hold: '보류된 지급 건이 없어요', ready: '자동 이체를 기다리거나 송금 중인 지급 건이 없어요', paid: '지급 완료된 지급 건이 없어요', all: '지급 건이 없어요' };
 		return {
-			tabs: [
-				{ id: 'fail', name: '지급 실패', count: n('fail'), hot: n('fail') > 0 },
-				{ id: 'hold', name: '지급 보류', count: n('hold') },
-				{ id: 'ready', name: '지급 대기', count: n('ready') },
-				{ id: 'sending', name: '송금 중', count: n('sending') },
-				{ id: 'paid', name: '지급 완료', count: n('paid') },
-				{ id: 'none', name: '지급 없음', count: n('none') },
-				{ id: 'all', name: '전체', count: v.length }
-			],
-			subs: {
-				fail: (['check', 'ops', 'retry'] as FailKind[]).map((k) => ({ id: k, name: FAIL_META[k].label, count: fk(k), tone: FAIL_META[k].tone })),
-				hold: HOLD_ORDER.map((k) => ({ id: k, name: HOLD_LABEL[k], count: hk(k), tone: 'red' as Tone }))
-			},
-			defaultTab: n('fail') ? 'fail' : 'hold'
+			tabs,
+			tab: cur.id,
+			rows,
+			months: PAY_MONTHS,
+			// 머리 요약 — "10월분 · 지급 합계 ₩… · 자동 지급 완료 N/N건 · 실패 N · 보류 N"(합계는 흰색 · 실패가 있으면 빨강)
+			sum: oct
+				? [
+						{ t: `${month} · 지급 합계 ` },
+						{ t: m.totalText, tone: 'white' as const },
+						{ t: ` · 자동 지급 완료 ${m.paidN}/${m.n}건 · 실패 ` },
+						{ t: String(m.failN), tone: m.failN ? ('red' as const) : undefined },
+						{ t: ` · 보류 ${m.holdN}` }
+					]
+				: [{ t: `${month}은 모두 자동 이체됐어요` }],
+			empty: oct ? (s ? '찾는 지급 건이 없어요' : EMPTY[cur.id]) : `${month}은 모두 자동 이체됐어요`
 		};
 	}
 
-	/** 영업일 오후 1시 자동 이체 — 다음 실행에 나갈 건 = 지급 대기 + 재시도 대기(보류 없는 것) 중 토스 지급 가능 금액 안에 드는 것(runPlan).
-	 *  잔액은 충전하는 돈이 아니라 토스 정산대금이라 평소엔 홈에 보이지 않고, 모자라서 빠지는 건이 있을 때만 deferText(주황 · 운영 할 일 없음) */
+	/** 영업일 오후 1시 자동 이체 — 다음 실행에 나갈 건 = 지급 대기 + 재시도 대기(보류 없는 것) 중 토스 지급 가능 금액 안에 드는 것(runPlan) */
 	get schedule() {
 		const plan = this.runPlan;
 		const v = this.payouts.filter((x) => plan.send.includes(x.id));
-		const d = this.payouts.filter((x) => plan.defer.includes(x.id));
 		const sum = v.reduce((a, x) => a + x.amount, 0);
-		const { available, pending } = this.provider;
-		return {
-			n: v.length,
-			sum,
-			sumText: won(sum),
-			availableText: won(available),
-			pendingText: won(pending),
-			deferN: d.length,
-			deferText: d.length
-				? `토스 지급 가능 금액(${won(available)})이 모자라 ${d.map((x) => `${x.name} ${won(x.amount)}`).join(' · ')}은 토스 정산 뒤 ${NOW.nextBizDay} 오후 1시에 보내요 · 정산 전 ${won(pending)}`
-				: null,
-			title: '영업일 오후 1시 자동 이체',
-			rule: '정산이 확정된 뒤 세금계산서까지 확인된 지급 건을 영업일 오후 1시에 보내요 · 주말 · 공휴일은 다음 영업일',
-			when: NOW.beforeRun ? `다음 실행 오늘 오후 1시 · ${NOW.runLeft}` : `오늘 실행 끝 · 다음 실행 ${NOW.nextBizDay} 오후 1시`,
-			namesText: v.length ? `이번에 보낼 건 · ${v.map((x) => x.name).join(' · ')}` : '이번에 보낼 건이 없어요',
-			lastRunText: (({ n, ok, fail, unknown }) => `${n}건 중 성공 ${ok} · 실패 ${fail}${unknown ? ` · 결과 모름 ${unknown}` : ''}`)(this.provider.lastRun),
-			lastRunBad: this.provider.lastRun.fail + this.provider.lastRun.unknown > 0,
-			names: v.map((x) => x.name)
-		};
+		return { n: v.length, sum, sumText: won(sum), availableText: won(this.provider.available) };
 	}
 
 	get monthSummary() {
@@ -316,19 +322,7 @@ class MockServer {
 			paidN: paid.length,
 			n: v.length,
 			failN: v.filter((x) => x.tabs.includes('fail')).length,
-			holdN: v.filter((x) => x.tabs.includes('hold')).length,
-			sendingN: v.filter((x) => x.tabs.includes('sending')).length,
-			readyN: v.filter((x) => x.tabs.includes('ready')).length
-		};
-	}
-
-	selection(ids: string[]) {
-		const v = this.payouts.filter((x) => ids.includes(x.id));
-		return {
-			n: v.length,
-			sumText: won(v.reduce((a, x) => a + x.amount, 0)),
-			canHold: v.length > 0 && v.every((x) => x.actions.includes('hold')),
-			canResend: v.length > 0 && v.every((x) => x.failKind === 'ops' && x.actions.includes('resend'))
+			holdN: v.filter((x) => x.tabs.includes('hold')).length
 		};
 	}
 
@@ -394,7 +388,7 @@ class MockServer {
 			payNote = '계좌 확인 필요로 이체 실패 · 크리에이터가 계좌를 다시 입력해야 해요';
 			payNoteTone = 'red';
 		} else if (c.settle !== 'ok' && ps.some((p) => p.holdKinds.includes('settle'))) payNote = '이 정보가 확인돼야 지급 보류가 풀려요';
-		else if (ps.some((p) => p.holdKinds.includes('toss'))) {
+		else if (ps.some((p) => p.holdKinds.includes('toss') || p.holdKinds.includes('kyc'))) {
 			// 토스 셀러 APPROVAL_REQUIRED · KYC_REQUIRED — 운영 할 일 없음 · 크리에이터가 인증하면 웹훅(seller.changed)으로 풀린다
 			payNote = '토스 본인인증 전이라 지급 보류 · 크리에이터가 인증하면 자동으로 지급 대기가 돼요';
 			payNoteTone = 'red';
@@ -614,8 +608,8 @@ class MockServer {
 			]),
 			row('payouts', '지급', 'm_payouts', '/payouts', [
 				chip('운영 확인 필요', opsN, 'red', '/payouts?tab=fail'),
-				chip('계좌 확인 필요', c.account.length, 'orange', '/payouts?tab=hold&sub=account'),
-				chip('재시도 대기', c.retry, 'grey', '/payouts?tab=fail&sub=retry'),
+				chip('계좌 확인 필요', c.account.length, 'orange', '/payouts?tab=hold'),
+				chip('재시도 대기', c.retry, 'grey', '/payouts?tab=fail'),
 				chip('지급 보류', c.hold.length, 'grey', '/payouts?tab=hold')
 			]),
 			row('tax', '세금계산서', 'm_tax', '/tax', [
@@ -702,44 +696,119 @@ class MockServer {
 	resend(id: string): { ok: boolean; msg: string } {
 		if (this.resendClosed) return { ok: false, msg: this.resendClosed };
 		const p = this.payoutsRaw.find((x) => x.id === id)!;
-		const { available, pending } = this.provider;
-		if (available < p.amount) return { ok: false, msg: `토스 지급 가능 금액이 모자라요 — 지급 가능 ${won(available)} · 필요 ${won(p.amount)} · 정산 전 ${won(pending)}은 토스 정산 뒤 쓸 수 있어요` };
+		const { available } = this.provider;
+		if (available < p.amount) return { ok: false, msg: `지급 가능 잔액이 모자라요 — 잔액 ${won(available)} · 필요 ${won(p.amount)}` };
 		this.provider = { ...this.provider, available: available - p.amount };
 		this.patchPayout(
 			id,
-			(x) => ({ fail: null, sending: { at: stamp() }, tries: x.tries + 1, attempts: [...x.attempts, { at: stamp(), result: '송금 중', tone: 'mint', raw: `POST /v2/payouts · REQUESTED · Idempotency-Key PAY-${x.creatorId}-1017` }] }),
+			(x) => ({ fail: null, queries: [], sending: { at: stamp(), why: '운영 다시 보내기' }, tries: x.tries + 1, attempts: [...x.attempts, { at: stamp(), result: '송금 중', tone: 'orange', raw: `POST /v2/payouts · REQUESTED · Idempotency-Key myr-po-${x.id}-${x.tries + 1}` }] }),
 			{ text: '다시 보내기 · 송금 중' }
 		);
 		return { ok: true, msg: `${this.creator(p.creatorId).name}에게 다시 보냈어요 · 송금 중` };
 	}
 
-	hold(ids: string[], memo: string) {
-		ids.forEach((id) => this.patchPayout(id, () => ({ opsHold: { memo, by: `${me()} · ${stamp()}` } }), { text: `운영 보류 · ${memo}` }));
-		const out = `${runDay()} 오후 1시 이체에서 빠져요`;
-		return ids.length > 1 ? `${ids.length}건을 운영 보류했어요 · ${out}` : `운영 보류했어요 · ${out}`;
+	hold(id: string, memo: string) {
+		this.patchPayout(id, () => ({ opsHold: { memo, by: `${me()} · ${stamp()}` } }), { text: `운영 보류 · ${memo}` });
+		return `지급 건을 보류했어요 · ${runDay()} 오후 1시 이체에서 빠져요`;
 	}
 
 	release(id: string) {
 		this.patchPayout(id, () => ({ opsHold: null }), { text: '운영 보류 해제' });
 		const v = this.payoutView(this.payoutsRaw.find((x) => x.id === id)!);
-		return v.holdKinds.length ? `보류를 해제했어요 · ${v.holdText}이라 계속 보류돼요` : v.failKind ? '보류를 해제했어요 · 실패 건은 그대로예요' : `보류를 해제했어요 · ${runDay()} 오후 1시에 자동으로 보내요`;
+		return v.holdKinds.length ? '운영 보류를 풀었어요 · 다른 이유로 아직 지급 보류예요' : v.failKind ? '보류를 풀었어요 · 실패 건은 그대로예요' : '보류를 풀었어요 · 바로 지급 대기로 바뀌었어요';
 	}
 
-	/** 지급 완료 기록(예외 처리 · §11-2) — 거절은 문구로 돌려준다 */
-	recordPaid(id: string, date: string, typed: number, memo: string): { ok: boolean; msg: string } {
+	/** 지급 완료 기록(예외 처리 · §11-2) — 결과 확인 필요를 토스에서 "나갔다"로 확인했거나 직접 이체했을 때. 거절은 문구로 돌려준다 */
+	recordPaid(id: string, date: string, typed: number): { ok: boolean; msg: string } {
 		const p = this.payoutsRaw.find((x) => x.id === id)!;
 		if (p.paid) return { ok: false, msg: `이미 ${p.paid.at}에 지급 완료로 기록됐어요` };
-		if (typed !== p.amount) return { ok: false, msg: `보낸 금액이 지급 건 금액(${won(p.amount)})과 달라요` };
-		if (date > TODAY) return { ok: false, msg: '오늘 이후 날짜는 기록할 수 없어요' };
+		if (!date) return { ok: false, msg: '이체한 날을 골라 주세요' };
+		if (date > TODAY) return { ok: false, msg: '이체한 날은 오늘보다 뒤일 수 없어요' };
 		if (date < SETTLED_ON) return { ok: false, msg: '이체한 날이 정산 계산일(11월 1일) 전이에요' };
+		if (!typed) return { ok: false, msg: '보낸 금액을 적어 주세요' };
+		if (typed !== p.amount) return { ok: false, msg: this.recordDiff(id) };
 		const [, m, d] = date.split('-').map(Number);
-		this.patchPayout(id, () => ({ fail: null, paid: { at: `${m}월 ${d}일 이체`, by: `수동 기록 · ${me()}`, manual: true }, memo: memo || null }), { text: `지급 완료 기록 · ${memo || '직접 이체'}` });
-		return { ok: true, msg: '지급 완료로 기록했어요 · 크리에이터 화면에 바로 보여요' };
+		const dt = `${m}월 ${d}일`;
+		this.patchPayout(id, () => ({ fail: null, queries: [], paid: { at: `${dt} 이체`, by: '운영 확인', manual: true } }), { text: `지급 완료 기록 · ${dt} 이체 · ${won(p.amount)}` });
+		return { ok: true, msg: `${this.creator(p.creatorId).name} 지급을 ${dt} 지급 완료로 기록했어요` };
+	}
+	/** 보낸 금액이 다를 때 문구 — 입력하는 동안 바로 보여 준다 */
+	recordDiff(id: string) {
+		const p = this.payoutsRaw.find((x) => x.id === id)!;
+		return `보낸 금액이 지급 건 금액(${won(p.amount)})과 달라요`;
 	}
 
-	cancelPaid(id: string, why: string) {
-		this.patchPayout(id, () => ({ paid: null }), { text: `지급 완료 취소 · ${why}` });
-		return '지급 완료 기록을 취소했어요 · 이미 보낸 돈은 돌아오지 않아요';
+	/** 토스 결과 조회(GET /v2/payouts/{id}) — 송금 중 건의 실제 상태. 목은 queryQueue 앞에서 하나씩 꺼낸다(비면 COMPLETED).
+	 *  완료 → 지급 완료 · 처리 중 → 송금 중 그대로 · 실패 → 실패 종류 · 접수 안 됨 → 운영 조치 필요(다시 보내도 안전) · 응답 없음 → 그대로(조회 기록만) */
+	query(id: string): PayoutQueryResult {
+		const p = this.payoutsRaw.find((x) => x.id === id)!;
+		const [head, ...rest] = p.queryQueue ?? [];
+		// 문자열 FAILED 는 종류 없이 실패 확정 — 운영 조치 필요(시안 기본값)
+		const r = head === 'FAILED' ? { r: 'FAILED' as const, kind: 'ops' as FailKind, why: '이체 실패' } : (head ?? 'COMPLETED');
+		const at = stamp();
+		const base = { queryQueue: rest };
+		if (r === 'TIMEOUT') {
+			this.patchPayout(id, (x) => ({ ...base, queries: [...(x.queries ?? []), { at, text: '토스 응답 없음' }] }), { text: '결과 조회 · 토스가 응답하지 않았어요 · 자동 확인은 계속해요' });
+			return 'TIMEOUT';
+		}
+		if (r === 'IN_PROGRESS') {
+			this.patchPayout(id, (x) => ({ ...base, queries: [], fail: null, sending: x.sending ?? { at: x.fail?.at ?? at, why: '토스 처리 중' } }), { text: '결과 조회 · 토스 처리 중 · 송금 중' });
+			return 'IN_PROGRESS';
+		}
+		if (r === 'NOT_FOUND') {
+			this.patchPayout(id, () => ({ ...base, queries: [], sending: null, fail: { kind: 'ops', at, why: '토스에 접수되지 않은 요청', safe: true } }), { text: '결과 조회 · 토스에 접수되지 않음 · 다시 보낼 수 있어요' });
+			return 'NOT_FOUND';
+		}
+		if (r !== 'COMPLETED') {
+			this.patchPayout(id, (x) => ({ ...base, queries: [], sending: null, fail: { kind: r.kind, at, why: r.why }, attempts: [...x.attempts, { at, result: `실패 · ${FAIL_META[r.kind].label}`, tone: 'red', raw: `GET /v2/payouts · FAILED · ${r.why}` }] }), { text: `결과 조회 · 토스 실패 확정 · ${r.why}` });
+			return 'FAILED';
+		}
+		this.patchPayout(id, () => ({ ...base, queries: [], fail: null, sending: null, paid: { at: '11월 17일 이체', by: '결과 조회로 확인', manual: false } }), { text: '결과 조회 · 이체 완료로 확인 · 지급 완료' });
+		return 'COMPLETED';
+	}
+	/** 결과 조회 창 — 조회 전(계좌 · 토스 요청 번호 · 지금 상태 · 조회 기록) */
+	queryInfo(id: string) {
+		const v = this.payoutView(this.payoutsRaw.find((x) => x.id === id)!);
+		const q = v.queries ?? [];
+		const last = q[q.length - 1];
+		const unk = !v.sending;
+		return {
+			title: '토스 결과 조회',
+			desc: `${v.name} · ${won(v.amount)} · ${v.sending?.at ?? v.fail?.at ?? ''} 요청`,
+			rows: [
+				{ k: '계좌', v: v.account },
+				{ k: '토스 요청 번호', v: v.tossRef ?? '—' },
+				{ k: '지금 상태', v: unk ? (v.fail?.why ?? '—') : '송금 중 · 토스 처리 중', tone: unk ? ('red' as const) : ('orange' as const) },
+				...(last ? [{ k: '조회 기록', v: `${q.length}번 · 마지막 ${last.at} · ${last.text}` }] : [])
+			],
+			warn: unk ? '결과를 확인하기 전에 다시 보내면 두 번 지급될 수 있어요' : null,
+			info: '토스페이먼츠에 이 지급 요청의 실제 상태를 조회해요'
+		};
+	}
+	/** 결과 조회 뒤 창 — 토스 상태 · 지급 상태 · 실패 사유 · 안내 */
+	queryDone(id: string, res: PayoutQueryResult) {
+		const v = this.payoutView(this.payoutsRaw.find((x) => x.id === id)!);
+		const q = v.queries ?? [];
+		const R: Record<PayoutQueryResult, [string, string, string]> = {
+			COMPLETED: ['이체 완료로 확인했어요', '지급 완료 (COMPLETED)', '지급 완료로 바꿨어요 · 다시 보낼 필요가 없어요'],
+			IN_PROGRESS: ['토스가 아직 처리 중이에요', '처리 중 (IN_PROGRESS)', '송금 중으로 두었어요 · 결과가 나오면 자동으로 바뀌어요 · 그동안은 다시 보낼 수 없어요'],
+			FAILED: ['이체 실패로 확정됐어요', '실패 (FAILED)', `돈이 나가지 않았어요 · ${v.failKind === 'retry' ? '다음 영업일 오후 1시에 자동으로 다시 보내요' : v.failKind === 'account' ? '크리에이터가 정산 계좌를 고쳐야 해요' : '원인을 해결한 뒤 다시 보내세요'}`],
+			NOT_FOUND: ['토스에 접수되지 않은 요청이에요', '요청 없음', '돈이 나가지 않았어요 · 다시 보내도 두 번 지급되지 않아요'],
+			TIMEOUT: ['토스가 응답하지 않았어요', '알 수 없음 · 조회 응답 없음', '상태를 그대로 두었어요 · 다시 보내기는 계속 잠겨 있어요 — 잠시 뒤 다시 조회하고, 계속 안 되면 토스 상점관리자에서 확인하세요']
+		};
+		const [title, toss, info] = R[res];
+		const st = v.headChips[0];
+		return {
+			title,
+			desc: `${v.name} · ${won(v.amount)}`,
+			rows: [
+				{ k: '토스 상태', v: toss },
+				{ k: '지급 상태', v: st?.label ?? '—', tone: st?.tone },
+				...(res === 'FAILED' && v.fail ? [{ k: '실패 사유', v: v.fail.why }] : []),
+				...(res === 'TIMEOUT' && q.length ? [{ k: '조회 기록', v: `${q.length}번 · 마지막 ${q[q.length - 1].at}` }] : [])
+			],
+			info
+		};
 	}
 
 	confirmTax(id: string) {

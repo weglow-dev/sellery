@@ -77,9 +77,21 @@ export type CreatorTab = 'wait' | 'redo' | 'none' | 'toss' | 'ok' | 'stopped';
 
 /** 지급 실패 종류 — §11 표 (결과 확인 필요 · 운영 조치 필요 · 계좌 확인 필요 · 재시도 대기) */
 export type FailKind = 'check' | 'ops' | 'account' | 'retry';
-/** 지급 보류 이유 — 운영 보류 · 사업자 · 정산 정보 확인 전 · 토스 본인인증 전 · 세금계산서 확인 전 */
+/** 지급 보류 이유 — 운영 보류 · 사업자 · 정산 정보 확인 전 · 세금계산서 확인 전 · 토스 본인인증 전 · 토스 추가 인증 전 */
 /** account — 예금주가 정산 계좌 정보와 달라 이체가 실패해 크리에이터가 계좌를 다시 내기를 기다림(2026-11-27 지급 실패 → 지급 보류 · 없는 계좌 등 다른 계좌 오류는 settle) */
-export type HoldKind = 'ops' | 'account' | 'settle' | 'toss' | 'tax';
+/** toss — 토스 셀러 APPROVAL_REQUIRED(휴대폰 본인인증 전) · kyc — KYC_REQUIRED(한 주 1천만 원 이상 · 추가 인증 전) */
+export type HoldKind = 'ops' | 'account' | 'settle' | 'tax' | 'toss' | 'kyc';
+/** 토스 결과 조회(GET /v2/payouts/{id}) 목 응답 — 완료 · 실패 확정 · 처리 중 · 접수 안 됨 · 조회 응답 없음 */
+export type PayoutQueryResult = 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_FOUND' | 'TIMEOUT';
+/** 지급 건 상세 오른쪽 안내 상자(시안 note) — 한 줄 · 점 목록 · 번호 목록(제목 · 아래 토스 요청 번호 + 복사) */
+export interface PayoutNote {
+	tone: 'red' | 'orange' | 'grey';
+	text?: string;
+	list?: string[];
+	title?: string;
+	nums?: string[];
+	foot?: { k: string; v: string };
+}
 
 export interface PayoutLine {
 	product: string;
@@ -104,26 +116,31 @@ export interface PayoutRaw {
 	lines: PayoutLine[];
 	account: string;
 	paid: { at: string; by: string; manual: boolean } | null;
-	/** 송금 중 — 은행 답이 없으면 noReply(웹훅을 기다리며 매시간 자동 확인 · 기다린 시간 · 다음 확인 시각) */
-	sending: { at: string; noReply?: { waited: string; nextCheck: string } } | null;
+	/** 송금 중 — why(왜 보냈나 · 목록 메타) · 은행 답이 없으면 noReply(웹훅을 기다리며 매시간 자동 확인 · 기다린 시간 · 다음 확인 시각) */
+	sending: { at: string; why?: string; noReply?: { waited: string; nextCheck: string } } | null;
 	/** 결과 확인 필요면 check(처음 보낸 시각) — at 은 운영에게 넘어온 시각(보낸 지 24시간) */
 	/** holder — 계좌 오류 중 예금주 불일치(이때만 보류 이유 "계좌 확인 필요" · 없는 계좌 등 나머지는 "사업자 · 정산 정보 확인 전" · 2026-11-27) */
-	fail: { kind: FailKind; why: string; at: string; check?: { sentAt: string }; holder?: boolean } | null;
+	/** safe — 토스에 접수되지 않은 요청(결과 조회 NOT_FOUND) · 다시 보내도 두 번 나가지 않는다 */
+	fail: { kind: FailKind; why: string; at: string; check?: { sentAt: string }; holder?: boolean; safe?: boolean } | null;
 	opsHold: { memo: string; by: string } | null;
 	tries: number;
 	attempts: PayoutAttempt[];
 	log: LogEntry[];
 	memo: string | null;
+	/** 목 — [결과 조회]를 누를 때마다 앞에서 하나씩 꺼내는 토스 응답(비면 COMPLETED) · 실패면 종류 · 사유 */
+	queryQueue?: (PayoutQueryResult | { r: 'FAILED'; kind: FailKind; why: string })[];
+	/** 결과 조회 기록 — 응답이 없을 때만 쌓인다 */
+	queries?: { at: string; text: string }[];
 }
 
 export type PayoutTab = 'fail' | 'hold' | 'ready' | 'sending' | 'paid' | 'none';
-export type PayoutAction = 'resend' | 'openCreator' | 'openTax' | 'hold' | 'release' | 'cancelPaid' | 'record';
+/** 지급 목록 탭(시안) — 지급 대기는 송금 중을 · 지급 완료는 지급 없음을 같이 담는다 */
+export type PayoutListTab = 'fail' | 'hold' | 'ready' | 'paid' | 'all';
+export type PayoutAction = 'record' | 'resend' | 'query' | 'hold' | 'release' | 'openCreator';
 
 export interface PayoutView extends PayoutRaw {
 	/** 토스 요청 번호(서버 myr_payouts.transfer_ref · 0127) — 토스에 한 번이라도 보낸 건만 · 상점관리자 조회 · 문의용 */
 	tossRef: string | null;
-	/** 결과 확인 필요 — 토스 응답이 없을 때 운영이 결과를 확인하는 순서(지급 건 상세 · 서버 문구) */
-	checkGuide: string[] | null;
 	name: string;
 	handle: string;
 	initial: string;
@@ -132,20 +149,31 @@ export interface PayoutView extends PayoutRaw {
 	tabs: PayoutTab[];
 	failKind: FailKind | null;
 	holdKinds: HoldKind[];
-	/** 상태 칩(용어집 §1-3 운영 이름) — 겹치면 둘 */
+	/** 목록 줄 칩 — 상태(용어집 §1-3 운영 이름) · 잔액 부족 · 보류 이유(빨강) */
 	chips: Chip[];
-	/** 걸린 보류 이유 전부(운영 보류 → 사업자 정보 → 세금계산서 순) */
+	/** 상세 머리 칩 — 상태 · 잔액 부족만 */
+	headChips: Chip[];
+	/** 목록 줄 메타 한 줄 — 시각 · 사유 · 다음 이체 */
+	meta: string;
+	/** 걸린 보류 이유 전부(운영 보류 → 사업자 정보 → 세금계산서 → 토스 순) */
 	holdText: string | null;
-	/** 줄 아래 안내 한 줄 */
-	note: string | null;
-	noteTone: Tone;
-	nextTry: string | null;
+	/** 상세 오른쪽 안내 상자들 */
+	notes: PayoutNote[];
+	/** 버튼(목록 · 상세 같은 것) */
 	actions: PayoutAction[];
+	/** 상세만 — 세금계산서 확인 전 보류면 [수취 확인] */
+	taxConfirm: boolean;
+	/** 상세만 — 운영 조치 필요면 버튼 아래 "직접 보냈나요? 지급 완료 기록" 글자 링크 */
+	recordLink: boolean;
 	/** 운영 보류 해제 뒤에도 남는 이유 — [보류 해제] 안내 */
 	releaseLeft: string | null;
 	taxId: string | null;
-	/** 담긴 줄 수 문구 — "3줄 · 지난 달 보류분 포함" */
-	linesText: string;
+	/** 지급 정보 카드 — 계좌(가림 · 원문) · 예금주 · 지급일 */
+	accountRaw: string;
+	holder: string;
+	paidText: string;
+	/** 토스 지급 가능 잔액이 모자라 이번 이체에서 빠지는 지급 대기 건 */
+	short: boolean;
 }
 
 // ───────── 세금계산서 ─────────
