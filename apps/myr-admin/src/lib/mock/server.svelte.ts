@@ -48,7 +48,7 @@ export const FAIL_META: Record<FailKind, { label: string; tone: Tone }> = {
 	account: { label: '계좌 확인 필요', tone: 'orange' },
 	retry: { label: '재시도 대기', tone: 'mint' }
 };
-const HOLD_LABEL: Record<HoldKind, string> = { ops: '운영 보류', account: '계좌 확인 필요', settle: '사업자 · 정산 정보 확인 전', tax: '세금계산서 확인 전', toss: '토스 본인인증 전', kyc: '토스 추가 인증 전' };
+const HOLD_LABEL: Record<HoldKind, string> = { ops: '운영 보류', account: '계좌 확인 필요', settle: '사업자 · 정산 정보 확인 전', taxSub: '세금계산서 제출 전', tax: '세금계산서 확인 전', toss: '토스 본인인증 전', kyc: '토스 추가 인증 전' };
 /** 결과 확인 필요 — 다시 보내면 두 번 나갈 수 있어 먼저 토스에서 실제 결과를 확인한다(§11-3 · 다시 보내기 없음) */
 const CHECK_GUIDE = [
 	'토스페이먼츠 상점관리자의 지급대행 내역에서 토스 요청 번호로 이 지급을 찾아요',
@@ -98,7 +98,7 @@ class MockServer {
 		return this.taxesRaw.find((t) => t.creatorId === creatorId) ?? null;
 	}
 
-	/** 보류 이유 — 운영 보류 → 계좌 → 사업자 정보 → 세금계산서 → 토스 순(0102 myr_payout_hold_reasons 자리).
+	/** 보류 이유 — 운영 보류 → 계좌 → 사업자 정보 → 세금계산서(제출 전 · 확인 전) → 토스 순(0102 myr_payout_hold_reasons 자리).
 	 *  토스 본인인증 전(APPROVAL_REQUIRED) · 토스 추가 인증 전(KYC_REQUIRED) — 그대로 보내면 토스가 FORBIDDEN_SELLER_PAYOUT 으로 거절(묶음 전체 실패)이라 실행에 담지 않는다.
 	 *  사업자 정보 확인 전이면 아직 토스 등록 전이라 사업자 정보 이유만 */
 	private holdKinds(p: PayoutRaw): HoldKind[] {
@@ -111,7 +111,10 @@ class MockServer {
 		if (acctFail && p.fail?.holder) k.push('account');
 		const settleHold = c.settle !== 'ok' || (acctFail && !p.fail?.holder);
 		if (settleHold) k.push('settle');
-		if (this.taxOf(p.creatorId)?.status !== 'ok') k.push('tax');
+		// 세금계산서 — 냈으면 운영 확인 차례(확인 전 · [수취 확인]) · 안 냈거나 다시 제출 요청이면 크리에이터 차례(제출 전)
+		const tx = this.taxOf(p.creatorId)?.status;
+		if (tx === 'chk') k.push('tax');
+		else if (tx !== 'ok') k.push('taxSub');
 		if (!settleHold && this.tossPending(c)) k.push(c.toss === 'KYC_REQUIRED' ? 'kyc' : 'toss');
 		return k;
 	}
@@ -334,7 +337,7 @@ class MockServer {
 		let confirmNote: string | null = null;
 		let confirmNoteTone: Tone = 'mint';
 		if (t.status === 'chk' && !blocked) {
-			const otherHold = pv.holdKinds.filter((h) => h !== 'tax');
+			const otherHold = pv.holdKinds.filter((h) => h !== 'tax' && h !== 'taxSub');
 			if (otherHold.length) {
 				confirmNote = `확인해도 ${otherHold.map((h) => HOLD_LABEL[h]).join(' · ')}이라 계속 보류돼요`;
 				confirmNoteTone = 'orange';

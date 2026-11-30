@@ -77,10 +77,11 @@ export type CreatorTab = 'wait' | 'redo' | 'none' | 'toss' | 'ok' | 'stopped';
 
 /** 지급 실패 종류 — §11 표 (결과 확인 필요 · 운영 조치 필요 · 계좌 확인 필요 · 재시도 대기) */
 export type FailKind = 'check' | 'ops' | 'account' | 'retry';
-/** 지급 보류 이유 — 운영 보류 · 사업자 · 정산 정보 확인 전 · 세금계산서 확인 전 · 토스 본인인증 전 · 토스 추가 인증 전 */
+/** 지급 보류 이유 — 운영 보류 · 계좌 확인 필요 · 사업자 · 정산 정보 확인 전 · 세금계산서 제출 전 · 세금계산서 확인 전 · 토스 본인인증 전 · 토스 추가 인증 전 */
 /** account — 예금주가 정산 계좌 정보와 달라 이체가 실패해 크리에이터가 계좌를 다시 내기를 기다림(2026-11-27 지급 실패 → 지급 보류 · 없는 계좌 등 다른 계좌 오류는 settle) */
 /** toss — 토스 셀러 APPROVAL_REQUIRED(휴대폰 본인인증 전) · kyc — KYC_REQUIRED(한 주 1천만 원 이상 · 추가 인증 전) */
-export type HoldKind = 'ops' | 'account' | 'settle' | 'tax' | 'toss' | 'kyc';
+/** tax — 세금계산서를 냈고 운영 수취 확인을 기다림(확인 중) · taxSub — 아직 안 냈거나 다시 제출 요청(제출 전 · 다시 제출 필요 · 2026-11-30 나눔) */
+export type HoldKind = 'ops' | 'account' | 'settle' | 'taxSub' | 'tax' | 'toss' | 'kyc';
 /** 토스 결과 조회(GET /v2/payouts/{id}) 목 응답 — 완료 · 실패 확정 · 처리 중 · 접수 안 됨 · 조회 응답 없음 */
 export type PayoutQueryResult = 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_FOUND' | 'TIMEOUT';
 /** 지급 건 상세 오른쪽 안내 상자(시안 note) — 한 줄 · 점 목록 · 번호 목록(제목 · 아래 토스 요청 번호 + 복사) */
