@@ -86,7 +86,7 @@ select is(public.myr_app_seller_set_status('00000000-0000-4000-8000-000000000a91
 select is((select status from public.myr_products where id = '00000000-0000-4000-8000-000000000b91'), 'listed', '거부되면 판매 중 그대로');
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b91', 'pause') ->> 'status', 'paused', '운영이 판매 중 → 일시중지');
 select ok(not exists (select 1 from jsonb_array_elements(public.myr_home_products()) e where e ->> 'code' = 'pgtap-save-listed'), '일시중지는 샵에서 내려감');
-select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b91', 'approve') ->> 'status', 'listed', '운영이 다시 판매(approve)');
+select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b91', 'resume') ->> 'status', 'listed', '운영이 다시 판매(resume · 0130)');
 select is(public.myr_app_seller_set_status('00000000-0000-4000-8000-000000000a91', '00000000-0000-4000-8000-000000000b91', 'end') ->> 'code', 'BAD_ACTION', '크리에이터는 판매 종료 못 함 BAD_ACTION(0082 · 운영만)');
 select is((select status from public.myr_products where id = '00000000-0000-4000-8000-000000000b91'), 'listed', '판매 종료 거부 뒤에도 판매 중 그대로');
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b91', 'end') ->> 'status', 'ended', '운영이 판매 중 → 판매 종료(0082)');

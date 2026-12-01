@@ -99,7 +99,8 @@ select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000
 select is((select status from public.myr_product_revisions where product_id = '00000000-0000-4000-8000-000000000d95'), 'canceled', '판매 종료 — 대기 중 수정본은 canceled');
 select is(public.myr_app_admin_review_revision('00000000-0000-4000-8000-000000000d95', 'approve') ->> 'code', 'NOT_FOUND', '접힌 수정본은 승인할 수 없다');
 select is(public.myr_app_seller_submit_revision('00000000-0000-4000-8000-000000000c92', '00000000-0000-4000-8000-000000000d94', '{"name":"남의 것 고침","price":30000,"category":"diet","note":"노트"}') ->> 'status', 'pending', '(다른 크리에이터) 수정 심사 요청');
-select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000d94', 'reject', '판매 중지 필요') ->> 'status', 'rejected', '운영팀이 상품 자체를 반려');
+select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000d94', 'reject', '판매 중지 필요') ->> 'code', 'WRONG_STATUS', '판매 중 상품은 반려하지 못한다(0130 — 반려는 신규 심사만)');
+update public.myr_products set status = 'rejected', reject_reason = '판매 중지 필요' where id = '00000000-0000-4000-8000-000000000d94';
 select is(public.myr_app_admin_review_revision('00000000-0000-4000-8000-000000000d94', 'approve'), '{"ok": false, "code": "WRONG_STATUS", "status": "rejected"}'::jsonb, '판매 중 · 일시중지가 아니면 수정 승인 WRONG_STATUS');
 
 -- ---------- 버려진 이미지 — 열린 수정본의 사진은 쓰는 중 ----------

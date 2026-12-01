@@ -26,7 +26,8 @@ export type AdminProductConsole = {
 	rev_open: boolean;
 	/** 판매 중인데 품절 — 품절 칩 · 재고 빨강 */
 	sold_out_live: boolean;
-	can: { pause: boolean; resume: boolean; stock: boolean; end: boolean };
+	/** 버튼 — review(신규 심사 승인 · 반려) · pause · resume · stock · end. 서버 RPC 허용도 같은 함수(0130 myr_admin_product_can) */
+	can: { review: boolean; pause: boolean; resume: boolean; stock: boolean; end: boolean };
 	stock_locked: boolean;
 	/** 승인된 적 있는 상품(판매 중 · 일시중지 · 판매 종료) — 이벗 상품코드 줄 */
 	was_approved: boolean;
@@ -187,8 +188,8 @@ export function manageView(d: AdminProductDetail) {
 					canEdit: k.can.stock,
 					orderCode: r.code,
 					info: r.ebut_goods_code
-						? `이벗 상품코드를 바꾸면 재고도 새 코드의 이벗 재고로 바뀌어요 · 주문은 상품코드(${r.code})로 보내요`
-						: `등록하면 지금 넣어 둔 재고 대신 이벗 연동 재고로 바뀌어요 · 주문은 상품코드(${r.code})로 보내요`
+						? '이벗 상품코드를 바꾸면 재고도 새 코드의 이벗 재고로 바뀌어요. 주문은 상품코드로 보내요'
+						: '등록하면 지금 넣어 둔 재고 대신 이벗 연동 재고로 바뀌어요. 주문은 상품코드로 보내요'
 				}
 			: null,
 		revNote: k.rev_open ? `수정 심사 중이에요 · ${kstStamp(r.revision?.submitted_at)} 요청 · 승인 전까지 샵은 지금 내용으로 판매돼요` : null,

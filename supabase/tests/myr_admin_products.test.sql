@@ -86,8 +86,8 @@ select is((pg_temp.row_of((select r from _e), 'pgtap-adm-ended') -> 'console' ->
 select is((pg_temp.row_of((select r from _r), 'pgtap-adm-new') -> 'console' ->> 'was_approved')::boolean, false, '심사 요청 상품은 승인된 적 없음');
 
 -- 판매 중 줄 — 버튼 · 재고 · 공구 · 재고 잠금
-select is(pg_temp.row_of((select r from _l), 'pgtap-adm-live') -> 'console' -> 'can', '{"end": true, "pause": true, "stock": true, "resume": false}'::jsonb, '판매 중 버튼 — 일시중지 · 재고 · 종료');
-select is(pg_temp.row_of((select r from _l), 'pgtap-adm-paused') -> 'console' -> 'can', '{"end": true, "pause": false, "stock": true, "resume": true}'::jsonb, '일시중지 버튼 — 다시 판매 · 재고 · 종료');
+select is(pg_temp.row_of((select r from _l), 'pgtap-adm-live') -> 'console' -> 'can', '{"end": true, "pause": true, "stock": true, "resume": false, "review": false}'::jsonb, '판매 중 버튼 — 일시중지 · 재고 · 종료');
+select is(pg_temp.row_of((select r from _l), 'pgtap-adm-paused') -> 'console' -> 'can', '{"end": true, "pause": false, "stock": true, "resume": true, "review": false}'::jsonb, '일시중지 버튼 — 다시 판매 · 재고 · 종료');
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-live') ->> 'sold_out')::boolean, true, '입고 5 · 판매 5 → 품절(myr_product_sold_out)');
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-live') ->> 'groupbuy_pct')::int, 15, '진행 중 공구 할인율');
 select is(pg_temp.row_of((select r from _l), 'pgtap-adm-paused') -> 'groupbuy_pct', 'null'::jsonb, '일시중지 상품은 진행 중 공구가 있어도 할인율을 보내지 않는다');

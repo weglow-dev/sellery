@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(292);
+select plan(300);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -470,11 +470,20 @@ insert into _rules (label, pat, allowed) values
   -- 0129 운영 콘솔 상품 읽기
   ('그 시각부터 지난 날 수(한국 날짜 차이)',      $p$myr_kst_date\([^)]*\)\s*-\s*public\.myr_kst_date\($p$,                '{myr_days_since}'),
   ('승인된 적 있는 상품(판매 중 · 일시중지 · 판매 종료) — 원장 필요 · 재고 표시', $p$myr_product_status_approved\(\w+\.status\)\s+or\s+\w+\.status\s*=\s*'ended'$p$, '{myr_product_was_approved}'),
-  -- 0120 myr_app_admin_prepare_candidates 는 열린 결정 16(이벗 주문 등록은 항상 code — docs/myr-admin-plan.md §11)에서 다시 써 이 식이 빠진다
-  ('이벗 상품코드(공백 뺀 값 · 비면 null)',        $p$nullif\(\s*btrim\(\s*(coalesce\()?\s*[\w.]*ebut_goods_code$p$,           '{myr_product_ebut_code,myr_app_admin_prepare_candidates}'),
+  -- 0130 — 이벗 상품코드 정리는 myr_ebut_code_clean 하나 · 상품 칸은 myr_product_ebut_code 로만 읽는다(이벗 주문 등록은 늘 code · 열린 결정 16)
+  ('이벗 상품코드 칸을 직접 정리 — 금지 · myr_product_ebut_code', $p$nullif\(\s*btrim\(\s*(coalesce\()?\s*[\w.]*ebut_goods_code$p$,           '{}'),
+  ('이벗 상품코드 칸 정리(myr_ebut_code_clean)',    $p$myr_ebut_code_clean\(\s*\w+\.ebut_goods_code$p$,                          '{myr_product_ebut_code}'),
   ('심사 N일차(지난 날 수 + 1)',                  $p$myr_days_since\([^)]*\)\s*\+\s*1$p$,                              '{myr_review_day}'),
   ('판매 중인데 품절(운영 · 크리에이터 콘솔)',     $p$myr_product_listed\([^)]*\)\s+and\s+public\.myr_product_sold_out\(|\mlisted\s+and\s+public\.myr_product_sold_out\($p$, '{myr_product_sold_out_live}'),
   ('운영 콘솔 상품 탭 · 탭 숫자 · 줄 종류 · 버튼 · 재고 잠금', $p$'stock_locked'\s*,|'rev_open'\s*,$p$,                              '{myr_admin_product_console}'),
+  -- 0130 운영 콘솔 상품 검수 쓰기
+  ('이벗 상품코드 형식(영문 · 숫자 · - · _ · 40자)', $p$A-Za-z0-9_-\]\{1,40\}$p$,                                       '{myr_ebut_code_ok}'),
+  ('재고 입력 한도(99,999)',                        $p$\m99999\M$p$,                                                      '{myr_product_stock_max}'),
+  ('재고 입력 0~한도',                              $p$between\s+0\s+and\s+public\.myr_product_stock_max$p$,              '{myr_product_stock_ok}'),
+  ('남은 재고가 n 이 되는 입고 수(판매 수량 + n)', $p$sold_qty,\s*0\)\s*\+$p$,                                           '{myr_product_stock_for_left}'),
+  ('재고 수정 잠금(이벗 상품코드 있음)',            $p$myr_product_ebut_code\([^)]*\)\s+is\s+not\s+null$p$,              '{myr_product_stock_locked}'),
+  ('신규 심사 대기(상품 status pending) — 지급 건 문구(myr_payout_creator_label)의 p 는 지급 건이라 다른 판정', $p$\mp\.status\s*=\s*'pending'$p$, '{myr_product_pending,myr_payout_creator_label}'),
+  ('운영 상품 버튼(심사 · 일시중지 · 다시 판매 · 재고 · 판매 종료) — 콘솔 · RPC 가 같이', $p$'resume'\s*,\s*p\.status$p$, '{myr_admin_product_can}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok

@@ -39,8 +39,8 @@ select is((select jsonb_agg(e ->> 'item_id' order by e ->> 'item_id') from c, js
   '["00000000-0000-4000-8000-000000000ca1","00000000-0000-4000-8000-000000000ca2"]'::jsonb, '발주 대상 = 11시 전 결제 · 결제완료 줄(전액 환불 줄 · 11시 뒤 결제 · 입금 대기 제외)');
 select is((select jsonb_build_object('goods_code', e ->> 'goods_code', 'goods_option', e ->> 'goods_option', 'qty', (e ->> 'qty')::int, 'recipient', e #>> '{shipping,recipient}')
              from c, jsonb_array_elements(r) e where e ->> 'item_id' = '00000000-0000-4000-8000-000000000ca1'),
-  '{"goods_code": "EB-A01", "goods_option": "레몬", "qty": 2, "recipient": "홍길동"}'::jsonb, '이벗 상품코드 · 옵션 · 남은 수량 · 수취인');
-select is((select e ->> 'goods_code' from c, jsonb_array_elements(r) e where e ->> 'item_id' = '00000000-0000-4000-8000-000000000ca2'), 'pgtap-line-b', '이벗 상품코드가 없으면 상품 code');
+  '{"goods_code": "pgtap-line-a", "goods_option": "레몬", "qty": 2, "recipient": "홍길동"}'::jsonb, '주문 등록 상품코드는 늘 상품 code(이벗 상품코드가 있어도 · 0130 열린 결정 16) · 옵션 · 남은 수량 · 수취인');
+select is((select e ->> 'goods_code' from c, jsonb_array_elements(r) e where e ->> 'item_id' = '00000000-0000-4000-8000-000000000ca2'), 'pgtap-line-b', '이벗 상품코드가 없어도 상품 code');
 
 -- ---------- 주문 배송 상태 ----------
 select is(public.myr_order_ship_status('00000000-0000-4000-8000-000000000c91'), 'PAID', '전부 결제완료 → PAID(전액 환불 줄은 셈하지 않음)');

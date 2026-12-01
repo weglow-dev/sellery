@@ -291,6 +291,15 @@ const MYR_MIRROR_RULES = [
     why: "이벗 상품코드 정리(공백 빼기 · 비면 없음)를 TS 에서 다시 씀 — 서버 값 ebut_goods_code · console.stock_locked(myr_product_ebut_code · 0129)를 쓴다",
     allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
   },
+  // 0130 운영 콘솔 상품 검수 쓰기 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /\b99[,_]?999\b/,
+    why: "재고 입력 한도를 화면에 고정 — 서버 거절 응답 max(BAD_STOCK · myr_product_stock_max · 0130)를 쓴다",
+  },
+  {
+    re: /A-Za-z0-9_-\]\{1,40\}/,
+    why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
+  },
   {
     re: /['"`](지급 중|지급 지연|지급 실패|지급 확인 중)['"`]/,
     why: "크리에이터 지급 상태 문구를 화면에서 다시 정함 — 서버 값 payoutLabel(myr_payout_creator_label · 0111)을 쓴다",
