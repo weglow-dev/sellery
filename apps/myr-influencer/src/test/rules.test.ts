@@ -86,10 +86,9 @@ describe('상품 에디터', () => {
 });
 
 describe('품절 — 판매 중 · 남은 재고 0(§9-6 · 판매 종료는 운영만)', () => {
-	it('판매 중이고 서버가 품절이라고 하면 품절 칩 · 일시중지 · 종료 · 재고 있음은 아님(품절 판정은 서버 soldOut)', () => {
-		expect(isSoldOut({ status: 'live', soldOut: true })).toBe(true);
-		expect(isSoldOut({ status: 'live', soldOut: false })).toBe(false);
-		expect(isSoldOut({ status: 'paused', soldOut: true })).toBe(false);
-		expect(isSoldOut({ status: 'ended', soldOut: true })).toBe(false);
+	it('품절 칩은 서버 값 console.soldOutLive 그대로(0129 myr_product_sold_out_live — 판매 중 판정도 서버)', () => {
+		const con = (soldOutLive: boolean) => ({ console: { tabs: [], homeLive: false, homePending: false, actions: [], opensReview: false, editMode: null, soldOutLive } });
+		expect(isSoldOut(con(true))).toBe(true);
+		expect(isSoldOut(con(false))).toBe(false);
 	});
 });

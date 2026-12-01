@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { products } from '$lib/mock/products.svelte';
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
+	import { manageView, reviewView } from '$lib/product-view';
 	import { app } from '$lib/state.svelte';
 	import { INPUT } from '$lib/ui';
 	import Chip from '$lib/components/Chip.svelte';
@@ -24,12 +25,17 @@
 	/** 상품 상세 — docs/myr-admin-screens.md §4-2 신규 심사 · §4-4 상품 관리(시안 "MYR Admin PC" 상품 · 2026-11-25).
 	 *  신규 심사: 검수 정보 줄 · 샵 상세 미리보기(01 기본 정보 · 구매 패널 → 02 레시피 노트 → 03~07 · 칸마다 [의견 달기]) · 오른쪽 의견 패널([반려] · [승인 → 처음 재고 · 제조금액]).
 	 *  상품 관리: 상품 정보 · 수정 심사 안내 · 제조금액 원장 · 보낸 의견 · 처리 이력 / 오른쪽 상태 · [재고 수정] · [일시중지]/[다시 판매] · [판매 종료].
-	 *  상품 심사는 PC 에서만(§3 모바일) — 모바일(시안 "MYR Admin")은 안내 · 검수 정보 표 · 미리보기만. 상품 관리 모바일은 상태 카드 대신 머리 한 줄(크리에이터 · 채널) · 버튼은 맨 아래 "관리" 칸. 문구 · 버튼 · 거절은 서버(목) 값 */
+	 *  상품 심사는 PC 에서만(§3 모바일) — 모바일(시안 "MYR Admin")은 안내 · 검수 정보 표 · 미리보기만. 상품 관리 모바일은 상태 카드 대신 머리 한 줄(크리에이터 · 채널) · 버튼은 맨 아래 "관리" 칸.
+	 *  읽기는 실데이터(0129 myr_app_admin_product · 글자는 lib/product-view.ts) · 의견은 화면 상태(mock products.ops) · 승인 · 반려 · 일시중지 · 재고 · 원장 입력은 다음 단계(NOT_YET) */
+	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
-	const rv = $derived(products.review(id));
-	const v = $derived(rv ? null : products.view(id));
-	const BACK_TAB: Record<string, string> = { live: 'live', paused: 'live', ended: 'ended' };
-	const backHref = $derived(`/products?tab=${(v && BACK_TAB[v.status]) || 'review'}`);
+	const opSecs = $derived(products.opsOf(id).list.map((o) => o.sec));
+	const rv = $derived(data.detail ? reviewView(data.detail, opSecs) : null);
+	const v = $derived(rv || !data.detail ? null : manageView(data.detail));
+	const backHref = $derived(`/products?tab=${v?.backTab ?? 'review'}`);
+	/** 쓰기(승인 · 반려 · 일시중지 · 재고 · 이벗 코드 · 원장)는 다음 단계에서 RPC 로 연결한다 */
+	const NOT_YET = '심사 · 상품 관리 처리는 다음 단계에서 연결돼요';
+	const notYet = () => ({ ok: false, msg: NOT_YET });
 
 	let panel = $state<ReturnType<typeof ReviewPanel>>();
 	let mobile = $state<ReturnType<typeof ReviewMobile>>();
@@ -55,13 +61,8 @@
 		panel?.focusSel();
 		mobile?.openSheet();
 	};
-	const open = (m: 'approve' | 'stock' | 'ledger' | 'ebut') => {
-		stockIn = m === 'stock' && v?.stock != null ? String(v.stock) : '';
-		ebutIn = m === 'ebut' ? (v?.ebut?.code ?? '') : '';
-		amountIn = '';
-		memoIn = '';
-		modal = m;
-	};
+	/** 승인 · 재고 수정 · 이벗 코드 · 제조금액 입력 창 — 다음 단계(RPC 연결)에서 연다. 지금은 안내만(아래 창 마크업은 그때 다시 쓴다) */
+	const open = (_m: 'approve' | 'stock' | 'ledger' | 'ebut') => app.showToast(NOT_YET, 'error');
 	function done(r: { ok: boolean; msg: string }, to?: string) {
 		if (!r.ok) return r.msg;
 		app.showToast(r.msg);
@@ -69,11 +70,11 @@
 		if (to) goto(to);
 	}
 	function end() {
-		app.showToast(products.end(id));
+		app.showToast(NOT_YET, 'error');
 		armed = null;
 	}
 	function pause() {
-		app.showToast(products.pause(id));
+		app.showToast(NOT_YET, 'error');
 		armed = null;
 	}
 	/** 심사 버튼 · 의견 — PC 패널과 모바일(의견 목록 · 아래 막대 · 시트)이 같은 값을 쓴다 */
@@ -81,20 +82,16 @@
 		id,
 		approveLabel: '승인',
 		rejectNote: `의견 ${products.opsOf(id).valid}개가 크리에이터에게 전달돼요`,
-		onreject: () => {
-			const r = products.reject(id);
-			if (r.ok) done(r, '/products?tab=review');
-			return r;
-		},
-		onapprove: () => open('approve')
+		onreject: notYet,
+		onapprove: notYet
 	});
 	const approveHints = $derived(products.approveHints(stockIn, amountIn, ebutIn));
 	const stockHint = $derived(products.stockHint(stockIn));
 </script>
 
-{#snippet hero(bg: string, icon: string, slides: boolean)}
-	<div class="relative flex h-[200px] items-center justify-center rounded-[18px] text-fg lg:h-[240px]" style:background={bg}>
-		<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[icon] ?? ''}</svg>
+{#snippet hero(pic: { img: string | null; tile: string; icon: string }, slides: boolean)}
+	<div class="relative flex h-[200px] items-center justify-center overflow-hidden rounded-[18px] text-fg lg:h-[240px]" style:background={PRODUCT_TILES[pic.tile] ?? pic.tile}>
+		{#if pic.img}<img src={pic.img} alt="" class="absolute inset-0 h-full w-full object-cover" />{:else}<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[pic.icon] ?? ''}</svg>{/if}
 		{#if slides && rv}
 			<button type="button" onclick={() => turn(-1)} aria-label="이전 사진" class="absolute top-1/2 left-2.5 flex h-[34px] w-[34px] -translate-y-1/2 items-center justify-center rounded-full bg-bg/50 hover:bg-bg/75"><Icon id="back" size={16} sw={2.4} /></button>
 			<button type="button" onclick={() => turn(1)} aria-label="다음 사진" class="absolute top-1/2 right-2.5 flex h-[34px] w-[34px] -translate-y-1/2 items-center justify-center rounded-full bg-bg/50 hover:bg-bg/75"><Icon id="chev" size={16} sw={2.4} /></button>
@@ -115,12 +112,12 @@
 				<ReviewInfo r={rv} />
 				<PreviewCard right={rv.shopName} cat={rv.cat} name={rv.name}>
 					<PreviewBox box={rv.basic} onop={() => addOp(1)}>
-						{@render hero(PRODUCT_TILES[photo.tile], photo.icon, rv.photos.length > 1)}
+						{@render hero(photo, rv.photos.length > 1)}
 						{#if rv.photos.length > 1}
 							<div class="mt-2.5 flex flex-wrap gap-2">
 								{#each rv.photos as p, n (p.label)}
-									<button type="button" onclick={() => (ph = n)} aria-label={p.label} class="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-[14px] border-2 text-fg transition hover:opacity-100 {n === ph ? 'border-accent' : 'border-transparent opacity-55'}" style:background={PRODUCT_TILES[p.tile]}>
-										<svg width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[p.icon] ?? ''}</svg>
+									<button type="button" onclick={() => (ph = n)} aria-label={p.label} class="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-[14px] border-2 text-fg transition hover:opacity-100 {n === ph ? 'border-accent' : 'border-transparent opacity-55'}" style:background={PRODUCT_TILES[p.tile] ?? p.tile}>
+										{#if p.img}<img src={p.img} alt="" class="absolute inset-0 h-full w-full object-cover" />{:else}<svg width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[p.icon] ?? ''}</svg>{/if}
 										{#if p.main}<span class="absolute top-1 left-1 rounded-md bg-bg/62 px-[5px] py-0.5 text-[10px] leading-[1.2] font-extrabold">대표</span>{/if}
 									</button>
 								{/each}
@@ -185,7 +182,7 @@
 				{:else}
 					{#if v.can.stock}<PanelBtn {sm} disabled={!!v.stockLock} onclick={() => open('stock')}>재고 수정</PanelBtn>{/if}
 					{#if v.can.pause}<PanelBtn {sm} onclick={() => (armed = 'pause')}>일시중지</PanelBtn>{/if}
-					{#if v.can.resume}<PanelBtn {sm} tone="primary" onclick={() => app.showToast(products.resume(id))}>다시 판매</PanelBtn>{/if}
+					{#if v.can.resume}<PanelBtn {sm} tone="primary" onclick={() => app.showToast(NOT_YET, 'error')}>다시 판매</PanelBtn>{/if}
 				{/if}
 			</div>
 			{#if armed === 'pause'}<p class="text-[12.5px] leading-[1.45] font-semibold text-[#ff9a66]">{v.pauseNote}</p>{:else if v.can.stock && v.stockLock}<p class="text-[12.5px] leading-[1.45] text-white/50">{v.stockLock}</p>{/if}
@@ -205,8 +202,8 @@
 	<div class="animate-up-in px-5 pb-12 lg:mx-auto lg:max-w-[1240px] lg:px-10 lg:pt-7 lg:pb-14">
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-3 lg:min-h-[52px] lg:flex-nowrap lg:gap-x-3.5">
 			<a href={backHref} aria-label="상품 목록으로" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 hover:bg-white/6"><Icon id="back" size={18} sw={2.2} /></a>
-			<span class="lg:hidden"><ProductThumb tile={v.tile} icon={v.icon} size={36} radius={11} art={20} /></span>
-			<span class="hidden lg:block"><ProductThumb tile={v.tile} icon={v.icon} size={48} radius={14} art={26} /></span>
+			<span class="lg:hidden"><ProductThumb tile={v.thumb.tile} icon={v.thumb.icon} img={v.thumb.img} size={36} radius={11} art={20} /></span>
+			<span class="hidden lg:block"><ProductThumb tile={v.thumb.tile} icon={v.thumb.icon} img={v.thumb.img} size={48} radius={14} art={26} /></span>
 			<h1 class="min-w-0 flex-1 truncate text-[22px] font-extrabold tracking-[-0.03em] lg:text-[28px]">{v.name}</h1>
 			<div class="flex w-full flex-wrap items-center gap-1.5 lg:w-auto lg:shrink-0 lg:gap-2">
 				{#each v.headChips as c (c.label)}<Chip label={c.label} tone={c.tone} md />{/each}
@@ -252,7 +249,7 @@
 								<h2 class="text-[17px] font-extrabold tracking-[-0.01em]">제조금액 원장</h2>
 								{#each v.ledger.chips as c (c.label)}<Chip label={c.label} tone={c.tone} md />{/each}
 								<span class="hidden flex-1 lg:block"></span>
-								<a href={v.ledger.href} class="hidden h-9 items-center rounded-xl border border-white/10 bg-white/6 px-3 text-[13px] font-bold hover:brightness-110 lg:flex">원장 열기</a>
+								{#if v.ledger.href}<a href={v.ledger.href} class="hidden h-9 items-center rounded-xl border border-white/10 bg-white/6 px-3 text-[13px] font-bold hover:brightness-110 lg:flex">원장 열기</a>{/if}
 							</div>
 							{#each v.ledger.rows as [k, val] (k)}
 								<div class="flex min-h-9 items-center justify-between gap-4 text-[14.5px] lg:min-h-[38px] lg:text-[15px]"><span class="text-white/60">{k}</span><span class="font-semibold tabular-nums">{val}</span></div>
@@ -262,9 +259,11 @@
 								<span class="shrink-0 text-[12.5px] font-semibold text-white/60 tabular-nums">{v.ledger.barText}</span>
 							</div>
 							<!-- 모바일은 [원장 열기]를 막대 아래 오른쪽에 -->
-							<div class="mt-3 flex justify-end lg:hidden">
-								<a href={v.ledger.href} class="flex h-9 items-center rounded-xl border border-white/10 bg-white/6 px-3 text-[13px] font-bold active:brightness-110">원장 열기</a>
-							</div>
+							{#if v.ledger.href}
+								<div class="mt-3 flex justify-end lg:hidden">
+									<a href={v.ledger.href} class="flex h-9 items-center rounded-xl border border-white/10 bg-white/6 px-3 text-[13px] font-bold active:brightness-110">원장 열기</a>
+								</div>
+							{/if}
 						</section>
 					{:else}
 						<div class="flex items-center gap-3 rounded-[14px] border border-danger/28 bg-danger/8 px-4 py-[13px] text-[13.5px] leading-[1.5] font-semibold text-danger-fg">

@@ -32,19 +32,13 @@ export function relativeTime(iso: string | null | undefined, now: Date = new Dat
 	return `${Math.max(1, Math.floor(ms / (30 * DAY)))}개월 전`;
 }
 
-/** 심사 N일차 — 제출한 날이 1일차 */
-export const reviewDay = (iso: string | null | undefined, now: Date = new Date()): number => {
-	const t = iso ? new Date(iso).getTime() : NaN;
-	return Number.isFinite(t) ? Math.floor(Math.max(0, now.getTime() - t) / DAY) + 1 : 1;
-};
-
 /** 상태 옆 보조 문구 */
 export function productMeta(r: SellerProductRow, now: Date = new Date()): string {
 	switch (r.status) {
 		case 'listed':
 			return r.reviewedAt ? `${relativeTime(r.reviewedAt, now)} 승인` : `누적 ${r.soldQty.toLocaleString('ko-KR')}개 판매`;
 		case 'pending':
-			return `심사 ${reviewDay(r.submittedAt, now)}일차`;
+			return `심사 ${r.reviewDay ?? 1}일차`; // 서버 값(0129 myr_review_day)
 		case 'draft':
 			return `${relativeTime(r.updatedAt, now)} 저장`;
 		case 'paused':
@@ -60,7 +54,7 @@ export function productMeta(r: SellerProductRow, now: Date = new Date()): string
 export function revisionFromRow(r: SellerProductRow, now: Date = new Date()): Product['revision'] {
 	const v = r.revision;
 	if (!v) return null;
-	if (v.status === 'pending') return { state: 'review', meta: `수정 심사 ${reviewDay(v.submittedAt, now)}일차` };
+	if (v.status === 'pending') return { state: 'review', meta: `수정 심사 ${v.reviewDay ?? 1}일차` }; // 서버 값(0129 myr_review_day)
 	return { state: 'rejected', meta: rejectMeta('rev', v.reviewedAt, v.rejectItems, v.rejectReason, now) };
 }
 

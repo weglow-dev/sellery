@@ -11,6 +11,7 @@
  * 요청당 한 번만 판정한다(`locals.operatorCtx`).
  */
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
+import { hasAdmin } from '@sellery/myr-core/server/admin';
 import { gateLocation, type Operator, type OperatorContext } from '$lib/admin-auth';
 import './env';
 
@@ -47,4 +48,11 @@ export async function apiOperator(event: RequestEvent): Promise<Operator | Respo
 	if (ctx.state === 'ok') return ctx.operator;
 	const anon = ctx.state === 'anon';
 	return new Response(JSON.stringify({ ok: false, code: anon ? 'UNAUTHORIZED' : 'NOT_OPERATOR' }), { status: anon ? 401 : 403, headers: { 'content-type': 'application/json' } });
+}
+
+/** 서버 데이터 화면 — service role 키가 없으면(Vercel 환경변수 누락) 원인이 보이는 503(크리에이터 콘솔 requireSeller 와 같은 안내) */
+export function requireServiceKey(): void {
+	if (hasAdmin()) return;
+	console.error('[operator] SUPABASE_SERVICE_ROLE_KEY 없음 — docs/deploy.md 운영 콘솔 절');
+	error(503, { message: '콘솔 서버 설정이 아직 끝나지 않았어요. 잠시 후 다시 시도해주세요.' });
 }

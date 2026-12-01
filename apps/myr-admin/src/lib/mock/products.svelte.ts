@@ -1,5 +1,6 @@
 /** 상품(§4) 서버 흉내 — 목록 · 신규 심사 · 수정 심사 · 상품 관리의 판정 · 문구 · 동작(메모리 · 새로고침하면 시드로).
- *  기능 단계에서 RPC 로 바뀐다(0071~0074 상품 상태 · 수정본 · 반려 의견 — docs/myr-admin-plan.md). 화면은 여기서 받은 칩 · 안내 · 버튼 · 건수만 그린다. */
+ *  2026-12-01: 상품 화면 읽기는 실데이터(0129 · lib/product-view.ts · lib/server/products.ts) — 여기 남은 것은 심사 의견(화면 상태 ops) ·
+ *  홈 · 메뉴 숫자 대체(real) · 크리에이터 상세 상품 표(byCreator — 크리에이터 화면이 아직 목) · 동작(승인 · 반려 … — 다음 단계에서 RPC). */
 import { won } from '../format';
 import { groupbuys } from './groupbuys.svelte';
 import { ME, NOW, seedCreators } from './seed';
@@ -276,8 +277,12 @@ class ProductsServer {
 
 	// ───────── 판정 · 건수(홈 · 메뉴 배지와 같은 값) ─────────
 
+	/** 실데이터 숫자(0129 myr_app_admin_product_counts) — 콘솔 레이아웃이 서버에서 받아 넣는다. 있으면 홈 · 메뉴 배지 · 상품 요약이 이 값을 쓴다 */
+	real = $state<{ newReview: number; revReview: number; live: number } | null>(null);
+
 	get counts() {
 		const v = this.raw;
+		if (this.real) return { ...this.real, noLedger: v.filter((p) => approved(p.status) && !p.ledger).length };
 		return {
 			newReview: v.filter((p) => p.status === 'review').length,
 			revReview: v.filter(this.openRev).length,

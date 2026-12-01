@@ -14,11 +14,12 @@ export type RejectItem = { step: number | null; msg: string };
 /** 콘솔 상품 화면 값(0116 myr_seller_product_console — 상태 · 수정본 상태로 서버가 한 곳에서 정한다 · 화면은 글자만 고른다)
  *  tabs 내 제품 탭(판매 중 · 심사 중 · 임시저장 · 종료 — 수정 심사 중인 판매 상품은 둘) · homeLive · homePending 홈 개수 ·
  *  actions 메뉴(continue 이어서 작성 · revise 내용 수정 · review 심사 결과 · groupbuy 공구 링크 · delete 삭제) · opensReview 누르면 바로 심사 결과 ·
- *  editMode 수정 화면(new 새로 · fix_new 반려 고치기 · edit 수정 심사 · fix_rev 수정 반려 고치기 · null 열 수 없음) */
+ *  editMode 수정 화면(new 새로 · fix_new 반려 고치기 · edit 수정 심사 · fix_rev 수정 반려 고치기 · null 열 수 없음) ·
+ *  soldOutLive 판매 중인데 품절 — 품절 칩(0129 myr_product_sold_out_live · 운영 콘솔과 같은 함수) */
 export type ProductConsoleTab = 'live' | 'review' | 'draft' | 'ended';
 export type ProductConsoleAction = 'continue' | 'revise' | 'review' | 'groupbuy' | 'delete';
 export type ProductEditMode = 'new' | 'fix_new' | 'edit' | 'fix_rev';
-export type SellerProductConsole = { tabs: ProductConsoleTab[]; homeLive: boolean; homePending: boolean; actions: ProductConsoleAction[]; opensReview: boolean; editMode: ProductEditMode | null };
+export type SellerProductConsole = { tabs: ProductConsoleTab[]; homeLive: boolean; homePending: boolean; actions: ProductConsoleAction[]; opensReview: boolean; editMode: ProductEditMode | null; soldOutLive: boolean };
 const CONSOLE_TABS: readonly string[] = ['live', 'review', 'draft', 'ended'];
 const CONSOLE_ACTIONS: readonly string[] = ['continue', 'revise', 'review', 'groupbuy', 'delete'];
 const EDIT_MODES: readonly string[] = ['new', 'fix_new', 'edit', 'fix_rev'];
@@ -31,7 +32,8 @@ export function parseProductConsole(v: unknown): SellerProductConsole {
 		homePending: o.home_pending === true,
 		actions: list(o.actions, CONSOLE_ACTIONS) as ProductConsoleAction[],
 		opensReview: o.opens_review === true,
-		editMode: typeof o.edit_mode === 'string' && EDIT_MODES.includes(o.edit_mode) ? (o.edit_mode as ProductEditMode) : null
+		editMode: typeof o.edit_mode === 'string' && EDIT_MODES.includes(o.edit_mode) ? (o.edit_mode as ProductEditMode) : null,
+		soldOutLive: o.sold_out_live === true
 	};
 }
 
@@ -61,6 +63,8 @@ export type SellerProductRow = {
 	thumbUrl: string | null;
 	submittedAt: string | null;
 	reviewedAt: string | null;
+	/** 심사 N일차(심사 중일 때만 · 제출한 날 1일차 — 0129 myr_review_day) · 그 밖은 null */
+	reviewDay: number | null;
 	createdAt: string;
 	updatedAt: string;
 	/** 판매 중 상품의 수정 심사(0074) — 가장 최근 수정본이 심사 중 · 반려일 때만(반영 · 취소면 null) */
@@ -71,10 +75,12 @@ export type SellerProductRow = {
 
 /** 수정본 상태(0074) — 목록 · 에디터가 보는 것은 심사 중 · 반려 둘뿐 */
 export type SellerRevisionStatus = 'pending' | 'rejected';
-export type SellerProductRevisionState = { status: SellerRevisionStatus; rejectReason: string | null; rejectItems: RejectItem[]; submittedAt: string | null; reviewedAt: string | null };
+export type SellerProductRevisionState = { status: SellerRevisionStatus; rejectReason: string | null; rejectItems: RejectItem[]; submittedAt: string | null; reviewedAt: string | null; reviewDay: number | null };
 
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+/** 서버 날 수(심사 N일차) — 1 이상 정수만 · 없으면 null */
+const dayOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : null);
 const int = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0);
 
 /** 반려 의견 — 모양이 어긋난 줄 · 빈 의견은 버리고, 1~7 밖 단계는 전체(null) */
@@ -89,10 +95,17 @@ export function parseRejectItems(v: unknown): RejectItem[] {
 	return out;
 }
 
+/** 화면에 보일 반려 의견 — 섹션 의견이 없으면 사유 한 줄을 전체 의견(step null)으로.
+ *  크리에이터 콘솔 "심사 결과" · 반려 고치기와 운영 콘솔 상품 관리 "보낸 의견"이 같이 쓴다(2026-12-01 크리에이터 콘솔 product-review.ts 에서 옮김) */
+export function rejectItemsOf(items: RejectItem[], reason: string | null): RejectItem[] {
+	if (items.length) return items;
+	return reason?.trim() ? [{ step: null, msg: reason.trim() }] : [];
+}
+
 function parseRevisionState(v: unknown): SellerProductRevisionState | null {
 	const r = v as Record<string, unknown> | null;
 	if (!r || typeof r !== 'object' || (r.status !== 'pending' && r.status !== 'rejected')) return null;
-	return { status: r.status, rejectReason: strOrNull(r.reject_reason), rejectItems: parseRejectItems(r.reject_items), submittedAt: strOrNull(r.submitted_at), reviewedAt: strOrNull(r.reviewed_at) };
+	return { status: r.status, rejectReason: strOrNull(r.reject_reason), rejectItems: parseRejectItems(r.reject_items), submittedAt: strOrNull(r.submitted_at), reviewedAt: strOrNull(r.reviewed_at), reviewDay: dayOrNull(r.review_day) };
 }
 
 /** RPC 응답(jsonb 배열) → 행. 모양이 어긋난 행(id · 상태 없음)은 버린다 */
@@ -122,6 +135,7 @@ export function parseSellerProductRows(data: unknown): SellerProductRow[] {
 			thumbUrl: strOrNull(r.thumb_url),
 			submittedAt: strOrNull(r.submitted_at),
 			reviewedAt: strOrNull(r.reviewed_at),
+			reviewDay: dayOrNull(r.review_day),
 			createdAt: str(r.created_at),
 			updatedAt: str(r.updated_at),
 			revision: parseRevisionState(r.revision),

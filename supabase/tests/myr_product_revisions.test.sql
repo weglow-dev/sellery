@@ -67,7 +67,7 @@ select is(public.myr_app_admin_review_revision('00000000-0000-4000-8000-00000000
 select is((select jsonb_build_object('name', name, 'status', status, 'reject_reason', reject_reason) from public.myr_products where id = '00000000-0000-4000-8000-000000000d91'),
   '{"name": "포도 젤리", "status": "listed", "reject_reason": null}'::jsonb, '수정 반려 — 상품은 그대로 · 판매 중 · 상품 반려 사유 없음');
 select is((select e -> 'revision' from jsonb_array_elements(public.myr_app_seller_products('00000000-0000-4000-8000-000000000c91')) e where e ->> 'code' = 'pgtap-rev-listed') - 'submitted_at' - 'reviewed_at',
-  '{"status": "rejected", "reject_reason": "효능 표현 수정", "reject_items": []}'::jsonb, '내 제품 행 — 반려 수정본 · 사유(공백 정리) · 의견 없음');
+  '{"status": "rejected", "reject_reason": "효능 표현 수정", "reject_items": [], "review_day": null}'::jsonb, '내 제품 행 — 반려 수정본 · 사유(공백 정리) · 의견 없음 · 반려라 심사 N일차 없음(0129)');
 create temp table t_rev2 as select public.myr_app_seller_submit_revision('00000000-0000-4000-8000-000000000c91', '00000000-0000-4000-8000-000000000d91', (select b || '{"name":"포도 젤리 리뉴얼2"}' from t_body)) as r;
 select is((select r ->> 'status' from t_rev2), 'pending', '반려 뒤 다시 요청 → pending');
 select is((select e -> 'revision' ->> 'status' from jsonb_array_elements(public.myr_app_seller_products('00000000-0000-4000-8000-000000000c91')) e where e ->> 'code' = 'pgtap-rev-listed'), 'pending', '가장 최근 수정본 기준 — 다시 pending');
