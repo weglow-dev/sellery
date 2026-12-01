@@ -4,7 +4,7 @@
  *   - 바꾼 섹션에 "변경됨" · 바꾼 게 없으면 "변경된 내용이 없어요"(요청 못 함) · 보조 버튼은 "취소"(임시저장 없음)
  *   - 비교는 저장 본문 기준(draftToPayload) — 공백 · 빈 줄 · 칸 개수 차이는 바꾼 걸로 치지 않는다
  */
-import type { SellerProductPayload } from '@sellery/myr-core/seller-products';
+import { changedPayloadSections } from '@sellery/myr-core/product-sections';
 import type { ProductDraft } from './data';
 import { draftToPayload } from './product-draft';
 import { EDITOR_STEPS, nextLabel, type SectionKey } from './rules';
@@ -14,35 +14,10 @@ export type EditorMode = 'new' | 'edit' | 'fix';
 /** 문구 묶음 — 고치기는 상품 반려(fix)와 수정 반려(fixRev)의 안내가 다르다 */
 export type CopyKey = 'new' | 'edit' | 'fix' | 'fixRev';
 
-/** 섹션 → 비교할 저장 본문 키(내용량 unit 은 1단계 구매 패널) */
-const SECTION_KEYS: Record<SectionKey, (keyof SellerProductPayload)[]> = {
-	basics: ['image_urls', 'name', 'price', 'unit', 'category', 'tile', 'icon', 'chips'],
-	note: ['note'],
-	story: ['story_title', 'story'],
-	ingredients: ['ingredient_rows'],
-	howto: ['howto_steps'],
-	info: ['form', 'pack', 'shelf_life', 'storage_method'],
-	faq: ['faq']
-};
-
-/** 비교용 — 빈 태그 · 이름 없는 성분 · 제목 없는 섭취 단계 · 질문/답 빈 FAQ 를 뺀다(저장 RPC 0073 이 버리는 것과 같다) */
-function comparable(ed: ProductDraft): SellerProductPayload {
-	const p = draftToPayload(ed);
-	return {
-		...p,
-		chips: p.chips.filter(Boolean),
-		ingredient_rows: p.ingredient_rows.filter((r) => r.name),
-		howto_steps: p.howto_steps.filter((s) => s.t),
-		faq: p.faq.filter((f) => f.q && f.a)
-	};
-}
-
+/** 바뀐 섹션 — 저장 본문(draftToPayload)으로 바꿔 공용 판정(`@sellery/myr-core/product-sections` changedPayloadSections)에 넘긴다.
+ *  운영 콘솔 수정 심사의 "바뀐 섹션"도 같은 함수를 쓴다(2026-12-01 공용 패키지로 옮김) */
 export function changedSections(ed: ProductDraft, orig: ProductDraft): Record<SectionKey, boolean> {
-	const a = comparable(ed);
-	const b = comparable(orig);
-	return Object.fromEntries(
-		(Object.keys(SECTION_KEYS) as SectionKey[]).map((k) => [k, SECTION_KEYS[k].some((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]))])
-	) as Record<SectionKey, boolean>;
+	return changedPayloadSections(draftToPayload(ed), draftToPayload(orig));
 }
 export const anyChanged = (c: Record<SectionKey, boolean>) => Object.values(c).some(Boolean);
 

@@ -3,7 +3,7 @@
  *   - 운영팀 의견은 섹션별(step 1~7) · step 이 없으면 "전체". 의견이 없던 반려(사유 한 줄)는 전체 의견 1건으로 본다
  *   - 고치기 모드: 의견이 달린 섹션을 바꾸기 전까지 "수정 필요" — 남은 곳이 있으면 다시 요청 못 함
  */
-import type { RejectItem } from '@sellery/myr-core/seller-products';
+import { rejectItemsOf, type RejectItem } from '@sellery/myr-core/seller-products';
 import { relativeTime } from './product-row';
 import type { SectionKey } from './rules';
 
@@ -18,11 +18,8 @@ export const STEP_SECTION: Record<number, { key: SectionKey; name: string }> = {
 	7: { key: 'faq', name: 'FAQ' }
 };
 
-/** 화면에 보일 의견 — 섹션 의견이 없으면 사유 한 줄을 전체 의견으로 */
-export function rejectItemsOf(items: RejectItem[], reason: string | null): RejectItem[] {
-	if (items.length) return items;
-	return reason?.trim() ? [{ step: null, msg: reason.trim() }] : [];
-}
+/** 화면에 보일 의견 — 섹션 의견이 없으면 사유 한 줄을 전체 의견으로(운영 콘솔과 같은 함수 · `@sellery/myr-core/seller-products`) */
+export { rejectItemsOf };
 
 /** 의견 머리 — "02 · 레시피 노트" · 전체 */
 export const rejectItemLabel = (it: RejectItem) => (it.step && STEP_SECTION[it.step] ? `${String(it.step).padStart(2, '0')} · ${STEP_SECTION[it.step].name}` : '전체');

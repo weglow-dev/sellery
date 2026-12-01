@@ -93,10 +93,10 @@ export type Product = {
 
 /** 목 콘솔 값 — 서버(myr_seller_product_console)가 그 상태에 주는 값 그대로 */
 const MOCK_CONSOLE: Record<'live' | 'review' | 'draft' | 'ended', SellerProductConsole> = {
-	live: { tabs: ['live'], homeLive: true, homePending: false, actions: ['revise', 'groupbuy'], opensReview: false, editMode: 'edit' },
-	review: { tabs: ['review'], homeLive: false, homePending: true, actions: [], opensReview: false, editMode: null },
-	draft: { tabs: ['draft'], homeLive: false, homePending: true, actions: ['continue', 'delete'], opensReview: false, editMode: 'new' },
-	ended: { tabs: ['ended'], homeLive: false, homePending: false, actions: [], opensReview: false, editMode: null }
+	live: { tabs: ['live'], homeLive: true, homePending: false, actions: ['revise', 'groupbuy'], opensReview: false, editMode: 'edit', soldOutLive: false },
+	review: { tabs: ['review'], homeLive: false, homePending: true, actions: [], opensReview: false, editMode: null, soldOutLive: false },
+	draft: { tabs: ['draft'], homeLive: false, homePending: true, actions: ['continue', 'delete'], opensReview: false, editMode: 'new', soldOutLive: false },
+	ended: { tabs: ['ended'], homeLive: false, homePending: false, actions: [], opensReview: false, editMode: null, soldOutLive: false }
 };
 export function seedProducts(): Product[] {
 	return [

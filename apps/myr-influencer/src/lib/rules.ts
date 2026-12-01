@@ -36,8 +36,9 @@ export const PRODUCT_TABS: { id: ProductTab; name: string }[] = [
 export const filterProducts = <T extends Pick<Product, 'console'>>(list: T[], tab: ProductTab): T[] => (tab === 'all' ? list : list.filter((p) => p.console.tabs.includes(tab)));
 /** 재고를 보여줄 상품 — 심사를 통과한 것(판매 중 · 일시중지)만(나머지는 "—") · 서버 값 approved 그대로(0099 myr_product_status_approved) */
 export const showsStock = (p: Pick<Product, 'approved'>) => p.approved;
-/** 품절 칩 — 판매 중인 상품이 품절일 때(샵이 품절로 보여 준다 · 판매 상태는 그대로 · 재고가 들어오면 다시 팔린다 · §9-6). 품절 판정은 서버 값 soldOut(0099 myr_product_sold_out) */
-export const isSoldOut = (p: Pick<Product, 'status' | 'soldOut'>) => p.status === 'live' && p.soldOut;
+/** 품절 칩 — 판매 중인 상품이 품절일 때(샵이 품절로 보여 준다 · 판매 상태는 그대로 · 재고가 들어오면 다시 팔린다 · §9-6).
+ *  판정은 서버 값 console.soldOutLive(0129 myr_product_sold_out_live — 운영 콘솔 품절 칩과 같은 함수) */
+export const isSoldOut = (p: Pick<Product, 'console'>) => p.console.soldOutLive;
 export const productTabCounts = (list: Pick<Product, 'console'>[]) => PRODUCT_TABS.map((t) => ({ ...t, count: filterProducts(list, t.id).length }));
 
 /* ---------- 상품 등록 에디터 ---------- */
@@ -84,7 +85,9 @@ export const formatPriceInput = (v: string) => {
 	return n ? n.toLocaleString('ko-KR') : '';
 };
 
-export type SectionKey = 'basics' | 'note' | 'story' | 'ingredients' | 'howto' | 'info' | 'faq';
+/** 섹션 키 — 운영 콘솔과 같은 공용 정의(`@sellery/myr-core/product-sections`) */
+export type { ProductSectionKey as SectionKey } from '@sellery/myr-core/product-sections';
+import type { ProductSectionKey as SectionKey } from '@sellery/myr-core/product-sections';
 
 export function filledSections(ed: ProductDraft): Record<SectionKey, boolean> {
 	return {

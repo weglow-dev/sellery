@@ -6,8 +6,13 @@
 	import TabBar from '$lib/components/TabBar.svelte';
 	import TopNav from '$lib/components/TopNav.svelte';
 	import Toast from '$lib/components/Toast.svelte';
+	import { products } from '$lib/mock/products.svelte';
 
-	let { children } = $props();
+	let { data, children } = $props();
+	// 실데이터로 바뀐 화면의 숫자(홈 · 메뉴 배지) — 서버 값을 목 숫자 대신
+	$effect.pre(() => {
+		products.real = data.productCounts;
+	});
 	let main: HTMLElement | undefined = $state();
 
 	// 화면이 바뀌면 맨 위로 — 같은 화면에서 탭 · 서랍(?tab= · ?id=)만 바뀌면 그대로

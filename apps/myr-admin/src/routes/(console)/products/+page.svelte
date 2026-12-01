@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { products, type ProductTab } from '$lib/mock/products.svelte';
+	import { products } from '$lib/mock/products.svelte';
+	import { listView } from '$lib/product-view';
 	import { setParams } from '$lib/url';
 	import Chip from '$lib/components/Chip.svelte';
 	import FilterTabs from '$lib/components/FilterTabs.svelte';
@@ -10,13 +11,13 @@
 
 	/** 상품 목록 — docs/myr-admin-screens.md §4-1 (시안 "MYR Admin PC" 상품 · 2026-11-25). SubNav(상품 | 공구 링크 — 2026-11-27 공구 링크 메뉴를 합침) → 요약 → 탭.
 	 *  탭 3개(심사 · 판매 중 · 판매 종료) · 표(상품코드 · 상품 · 카테고리 · 용량 · 가격 · 재고 · 상태 — 모바일은 같은 칸을 좁게 두고 옆으로 밀어서 본다).
-	 *  줄을 누르면 신규 심사 · 수정 심사 · 상품 관리. 칩 · 처리 시점 · 재고 색 · 정렬은 서버(목) 값 */
+	 *  줄을 누르면 신규 심사 · 수정 심사 · 상품 관리. 탭 숫자 · 줄 종류 · 기다린 날 · 재고 · 정렬은 서버 값(0129 myr_app_admin_products) — 글자 · 칩은 lib/product-view.ts */
+	let { data } = $props();
 	const subs = $derived(products.subs());
-	const tabs = $derived(products.tabs());
-	const summary = $derived(products.summary);
-	const t0 = $derived(page.url.searchParams.get('tab'));
-	const tab = $derived<ProductTab>(t0 === 'live' || t0 === 'ended' ? t0 : 'review');
-	const res = $derived(products.list(tab));
+	const tab = $derived(data.tab);
+	const res = $derived(listView(data.list, data.tab));
+	const tabs = $derived(res.tabs);
+	const summary = $derived(res.summary);
 
 	const COLS = 'grid-cols-[128px_minmax(0,1fr)_190px_100px_84px_216px_18px]';
 	/** 모바일 — 같은 칸을 좁게(848px · 옆으로 밀기) */
@@ -42,9 +43,9 @@
 		</div>
 		{#each res.rows as r (r.id)}
 			<a href={r.href} class="grid {COLS} min-h-[72px] items-center gap-x-5 border-t border-white/6 py-2.5 pr-5 pl-6 transition-colors hover:bg-white/4">
-				<span class="text-[13.5px] font-bold tracking-[0.01em] whitespace-nowrap text-white/78 tabular-nums">{r.code}</span>
+				<span class="truncate text-[13.5px] font-bold tracking-[0.01em] whitespace-nowrap text-white/78 tabular-nums" title={r.code}>{r.code}</span>
 				<span class="flex min-w-0 items-center gap-3">
-					<ProductThumb tile={r.tile} icon={r.icon} size={40} radius={12} />
+					<ProductThumb tile={r.thumb.tile} icon={r.thumb.icon} img={r.thumb.img} size={40} radius={12} />
 					<span class="min-w-0">
 						<span class="block truncate text-[15px] font-bold tracking-[-0.01em]">{r.name}</span>
 						<span class="mt-[3px] block truncate text-[12.5px] text-white/50">{r.creator}</span>
@@ -73,9 +74,9 @@
 				</div>
 				{#each res.rows as r (r.id)}
 					<a href={r.href} class="grid {COLS_M} min-h-16 items-center gap-x-3.5 border-t border-white/6 px-4 py-2.5 active:bg-white/4">
-						<span class="text-[12.5px] font-bold whitespace-nowrap text-white/78 tabular-nums">{r.code}</span>
+						<span class="truncate text-[12.5px] font-bold whitespace-nowrap text-white/78 tabular-nums" title={r.code}>{r.code}</span>
 						<span class="flex min-w-0 items-center gap-2.5">
-							<ProductThumb tile={r.tile} icon={r.icon} size={36} radius={11} />
+							<ProductThumb tile={r.thumb.tile} icon={r.thumb.icon} img={r.thumb.img} size={36} radius={11} />
 							<span class="min-w-0">
 								<span class="block truncate text-[14px] font-bold">{r.name}</span>
 								<span class="mt-0.5 block truncate text-[12px] text-white/50">{r.creator}</span>

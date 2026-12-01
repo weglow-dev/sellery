@@ -69,6 +69,12 @@
 | ~~운영 판매 종료~~ — 0082 `end` | 판매 종료는 운영만 |
 
 - 없어지는 것: `myr-products.mjs` 의 `review` · `revisions` · `review-revision` · `list`(`import` · `creators` 는 시드용으로 남길지 그때).
+- **읽기 완료(2026-12-01 · 0129)** — 목록 · 상품 관리 · 신규 심사 · 수정 심사가 실데이터. 쓰기(승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 재고 · 이벗 코드 · 제조금액 입력)는 다음 단계라 버튼은 "다음 단계에서 연결돼요" 안내만.
+    - RPC: `myr_app_admin_products(tab)` · `myr_app_admin_product(id)` · `myr_app_admin_product_counts()`(홈 · 메뉴 배지 — 콘솔 레이아웃이 읽어 목 숫자 대신) — 주소는 상품 id(`/products/<uuid>`).
+    - 판정은 `myr_admin_product_console`(탭 · 탭 숫자 · 줄 종류 · 기다린 날 · 버튼 · 재고 잠금 · 원장 칸) · `myr_days_since`(지난 날 수) · `myr_product_was_approved`(승인된 적 있는 상품 — 원장 필요 · 재고 표시 · `myr_mfg_pending` 도 이것으로) — 화면 글자는 `apps/myr-admin/src/lib/product-view.ts`. 갚은 비율은 기존 `myr_mfg_repaid_pct`.
+    - 바뀐 섹션 `changedSections` → `@sellery/myr-core/product-sections` `changedPayloadSections`(크리에이터 콘솔도 이것을 부른다).
+    - 크리에이터 콘솔과 같이 쓰는 판정(0129): 판매 중 품절 `myr_product_sold_out_live`(운영 `console.sold_out_live` · 크리에이터 `console.soldOutLive` — 화면 `isSoldOut` 이 상태로 판정하던 것을 대신) · 심사 N일차 `myr_review_day`(크리에이터 상품 응답 `review_day` — 화면 `reviewDay` 가 날짜로 세던 것을 대신 · 한국 날짜 기준이라 자정 넘은 제출은 하루 일찍 2일차가 된다) · 반려 의견 대체 `rejectItemsOf` · 빈 줄 규칙 `comparablePayload`(둘 다 `@sellery/myr-core`). check-boundaries (h)에 같은 식 4줄(지난 날 수 · 승인된 적 있는 상품 · 판매 중 품절 · 이벗 코드 정리).
+    - 아직 없는 것: **처리 이력**(운영 처리 기록 표가 없다 — 쓰기 단계에서 승인 · 반려 · 일시중지를 기록하며 만든다) · **연락처**(열람 기록을 붙일 때) · 상품 관리 [원장 열기](§10-1 원장 화면이 아직 목) · 크리에이터 상세의 상품 표(크리에이터 화면이 아직 목이라 목 상품으로 링크된다).
 
 ## 3. 크리에이터(screens §5)
 

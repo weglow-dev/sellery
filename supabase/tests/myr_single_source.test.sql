@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(286);
+select plan(292);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -467,6 +467,14 @@ insert into _rules (label, pat, allowed) values
   ('상태 비교 is distinct from — 금지 · coalesce(status = ''X'', false) 로', $p$status\s+is\s+(not\s+)?distinct\s+from\s*'$p$, '{}'),
   ('상태 비교 형 변환(status::text = ''X'') — 금지 · status = ''X'' 로', $p$status::\w+\s*(=|<>|!=)$p$,                         '{}'),
   ('상태 비교 값 하나짜리 in(status in (''X'')) — 금지 · status = ''X'' 로', $p$status\s+(not\s+)?in\s*\(\s*'\w+'\s*\)$p$,    '{}'),
+  -- 0129 운영 콘솔 상품 읽기
+  ('그 시각부터 지난 날 수(한국 날짜 차이)',      $p$myr_kst_date\([^)]*\)\s*-\s*public\.myr_kst_date\($p$,                '{myr_days_since}'),
+  ('승인된 적 있는 상품(판매 중 · 일시중지 · 판매 종료) — 원장 필요 · 재고 표시', $p$myr_product_status_approved\(\w+\.status\)\s+or\s+\w+\.status\s*=\s*'ended'$p$, '{myr_product_was_approved}'),
+  -- 0120 myr_app_admin_prepare_candidates 는 열린 결정 16(이벗 주문 등록은 항상 code — docs/myr-admin-plan.md §11)에서 다시 써 이 식이 빠진다
+  ('이벗 상품코드(공백 뺀 값 · 비면 null)',        $p$nullif\(\s*btrim\(\s*(coalesce\()?\s*[\w.]*ebut_goods_code$p$,           '{myr_product_ebut_code,myr_app_admin_prepare_candidates}'),
+  ('심사 N일차(지난 날 수 + 1)',                  $p$myr_days_since\([^)]*\)\s*\+\s*1$p$,                              '{myr_review_day}'),
+  ('판매 중인데 품절(운영 · 크리에이터 콘솔)',     $p$myr_product_listed\([^)]*\)\s+and\s+public\.myr_product_sold_out\(|\mlisted\s+and\s+public\.myr_product_sold_out\($p$, '{myr_product_sold_out_live}'),
+  ('운영 콘솔 상품 탭 · 탭 숫자 · 줄 종류 · 버튼 · 재고 잠금', $p$'stock_locked'\s*,|'rev_open'\s*,$p$,                              '{myr_admin_product_console}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok

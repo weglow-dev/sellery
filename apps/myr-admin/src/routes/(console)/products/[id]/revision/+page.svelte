@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { products } from '$lib/mock/products.svelte';
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
-	import { app } from '$lib/state.svelte';
+	import { revisionView } from '$lib/product-view';
 	import PreviewBox from '$lib/components/PreviewBox.svelte';
 	import PreviewCard from '$lib/components/PreviewCard.svelte';
 	import PreviewSec from '$lib/components/PreviewSec.svelte';
@@ -15,9 +14,13 @@
 
 	/** 수정 심사(판매 중 상품의 수정본) — docs/myr-admin-screens.md §4-3 (시안 "MYR Admin PC" 상품 · 2026-11-25).
 	 *  검수 정보 줄 · 샵 상세 미리보기(바뀐 섹션만 [지금 샵 / 수정본]을 위아래로 · 바뀐 줄은 주황 배경 · 안 바뀐 섹션은 "바뀐 내용 없음" 한 줄)
-	 *  · 오른쪽 의견 패널([반려] · [반영 승인] — 둘 다 한 번 더 확인 · 의견이 있으면 반영 승인 잠김). 그사이 상품 상태가 바뀌면 서버가 거절한다 */
+	 *  · 오른쪽 의견 패널([반려] · [반영 승인] — 둘 다 한 번 더 확인 · 의견이 있으면 반영 승인 잠김). 그사이 상품 상태가 바뀌면 서버가 거절한다
+	 *  읽기는 실데이터(0129 myr_app_admin_product 의 열린 수정본 fields · 바뀐 섹션은 공용 changedPayloadSections) · 반려 · 반영 승인은 다음 단계 */
+	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
-	const r = $derived(products.revision(id));
+	const opSecs = $derived(products.opsOf(id).list.map((o) => o.sec));
+	const r = $derived(data.detail ? revisionView(data.detail, opSecs) : null);
+	const notYet = () => ({ ok: false, msg: '심사 처리는 다음 단계에서 연결돼요' });
 	let panel = $state<ReturnType<typeof ReviewPanel>>();
 	let mobile = $state<ReturnType<typeof ReviewMobile>>();
 
@@ -29,21 +32,14 @@
 		approveNote: '샵 상세에 바로 반영돼요',
 		freeFoot: '반영해도 판매 상태 · 재고 · 옵션은 그대로예요',
 		rejectNote: `의견 ${products.opsOf(id).valid}개가 크리에이터에게 전달돼요`,
-		onreject: () => finish(products.rejectRevision(id)),
-		onapprove: () => finish(products.applyRevision(id))
+		onreject: notYet,
+		onapprove: notYet
 	});
 	const addOp = (k: SecNo) => {
 		products.addOp(id, k);
 		panel?.focusSel();
 		mobile?.openSheet();
 	};
-	function finish(res: { ok: boolean; msg: string }) {
-		if (res.ok) {
-			app.showToast(res.msg);
-			goto('/products?tab=review');
-		}
-		return res;
-	}
 </script>
 
 {#snippet field(f: { t: string; changed: boolean }, cls: string)}
@@ -73,8 +69,8 @@
 							<div class="mt-3.5 mb-2">
 								<PreviewBox box={s} onop={() => addOp(s.k)}>
 									{#if s.k === 1}
-										<div class="relative mb-[18px] flex h-[200px] items-center justify-center rounded-[18px] text-fg lg:h-[240px]" style:background={PRODUCT_TILES[r.tile]}>
-											<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[r.icon] ?? ''}</svg>
+										<div class="relative mb-[18px] flex h-[200px] items-center justify-center overflow-hidden rounded-[18px] text-fg lg:h-[240px]" style:background={PRODUCT_TILES[r.tile] ?? r.tile}>
+											{#if r.thumb.img}<img src={r.thumb.img} alt="" class="absolute inset-0 h-full w-full object-cover" />{:else}<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html PRODUCT_ART[r.icon] ?? ''}</svg>{/if}
 											<div class="absolute bottom-3 left-3 flex flex-wrap gap-1.5">{#each r.tags as t (t)}<span class="rounded-full bg-bg/55 px-2.5 py-[5px] text-[12px] font-bold">{t}</span>{/each}</div>
 										</div>
 									{/if}

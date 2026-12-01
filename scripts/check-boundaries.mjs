@@ -270,6 +270,27 @@ const MYR_MIRROR_RULES = [
   },
   { re: /\bqty\s*>\s*[\w.]*stockLeft\b|\bstockLeft\s*<\s*[\w.]*qty\b/, why: "재고 초과를 화면에서 판정 — 서버 견적 줄 overStock(myr_stock_short · 0115)을 쓴다" },
   { re: /\d+\s*만\s*원\s*이상\s*무료배송/, why: "무료배송 기준을 화면에 고정 — 서버 견적 freeOver(platform_settings myr_shipping · 0092)를 쓴다" },
+  // 0129 운영 콘솔 상품 읽기 — pgTAP myr_single_source.test.sql 표의 같은 판정(식 · 주인 함수)과 짝
+  {
+    re: /(Date\.now\(\)|\.getTime\(\))\s*-[^\n]*\/\s*(86_?400_?000|864e5|DAY\b)/,
+    why: "지난 날 수(심사 N일째 · N일차 · N일 전)를 화면에서 계산 — 서버 값(wait_days · since_days · review_day · myr_days_since · myr_review_day · 0129)을 쓴다",
+  },
+  {
+    re: /\bapproved\w*(\([^)]*\))?\s*\|\|[^\n]*===\s*['"]ended['"]|===\s*['"]ended['"]\s*\|\|[^\n]*\bapproved\w*\b|===\s*['"](listed|live)['"]\s*\|\|[^\n]*===\s*['"]paused['"]\s*\|\|[^\n]*===\s*['"]ended['"]/,
+    why: "승인된 적 있는 상품(판매 중 · 일시중지 · 판매 종료)을 화면에서 판정 — 서버 값(console was_approved · show_ledger · stock_left · myr_product_was_approved · 0129)을 쓴다",
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 시드 원장(products) · 원장 화면 대상 상품(settle §10-1)을 서버 자리에서 정한다. 그 화면이 RPC 로 바뀌면 지운다
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts", "apps/myr-admin/src/lib/mock/settle.svelte.ts"],
+  },
+  {
+    re: /===\s*['"](listed|live)['"][^\n]*\bsold_?[oO]ut\b|\bsold_?[oO]ut\b[^\n]*===\s*['"](listed|live)['"]/,
+    why: "판매 중인데 품절인지를 화면에서 판정 — 서버 값 console.sold_out_live · soldOutLive(myr_product_sold_out_live · 0129)를 쓴다",
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
+  },
+  {
+    re: /\bebut_?[gG]oods_?[cC]ode\b[^\n]*\.trim\(\)|\bebutCode\b[^\n]*\.trim\(\)/,
+    why: "이벗 상품코드 정리(공백 빼기 · 비면 없음)를 TS 에서 다시 씀 — 서버 값 ebut_goods_code · console.stock_locked(myr_product_ebut_code · 0129)를 쓴다",
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
+  },
   {
     re: /['"`](지급 중|지급 지연|지급 실패|지급 확인 중)['"`]/,
     why: "크리에이터 지급 상태 문구를 화면에서 다시 정함 — 서버 값 payoutLabel(myr_payout_creator_label · 0111)을 쓴다",
