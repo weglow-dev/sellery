@@ -6,7 +6,7 @@
 
 	/** 작은 모달 — 제목 · 설명 · 내용(입력칸) · 안내 · [취소] [확인].
 	 *  sure 가 있으면 되돌릴 수 없는 동작: 첫 클릭에 버튼 줄이 [취소] [정말 ○○하기] 로 바뀐다(브라우저 확인창 없이 · §1-2).
-	 *  onok 이 문자열을 돌려주면 서버 거절 안내로 버튼 위에 보여 주고 닫지 않는다 */
+	 *  onok 이 문자열을 돌려주면 서버 거절 안내로 버튼 위에 보여 주고 닫지 않는다 · Promise 면(서버 호출) 끝날 때까지 확인 버튼을 잠근다 */
 	let {
 		title,
 		desc,
@@ -34,23 +34,31 @@
 		sureKind?: 'primary' | 'danger';
 		danger?: boolean;
 		disabled?: boolean;
-		onok: () => string | void;
+		onok: () => string | void | Promise<string | void>;
 		onclose: () => void;
 		children?: Snippet;
 	} = $props();
 
 	let armed = $state(false);
 	let err = $state('');
+	let busy = $state(false);
 
-	function go() {
+	async function go() {
+		if (busy) return;
 		if (sure && !armed) {
 			armed = true;
 			return;
 		}
-		const r = onok();
-		if (typeof r === 'string' && r) {
-			err = r;
-			armed = false;
+		err = '';
+		busy = true;
+		try {
+			const r = await onok();
+			if (typeof r === 'string' && r) {
+				err = r;
+				armed = false;
+			}
+		} finally {
+			busy = false;
 		}
 	}
 </script>
@@ -68,7 +76,7 @@
 		{#if err}<p class="mt-3 text-[13px] leading-[1.5] font-semibold text-danger-fg" role="alert">{err}</p>{/if}
 		<div class="mt-5 flex gap-2">
 			<div class="flex-1"><Btn kind="ghost" full onclick={() => (armed ? (armed = false) : onclose())}>{armed ? '취소' : '닫기'}</Btn></div>
-			<div class="flex-[1.4]"><Btn kind={armed ? sureKind : danger ? 'danger' : 'primary'} full {disabled} onclick={go}>{armed ? sure : ok}</Btn></div>
+			<div class="flex-[1.4]"><Btn kind={armed ? sureKind : danger ? 'danger' : 'primary'} full disabled={disabled || busy} onclick={() => void go()}>{armed ? sure : ok}</Btn></div>
 		</div>
 	</div>
 </div>

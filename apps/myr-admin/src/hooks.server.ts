@@ -1,9 +1,9 @@
 import type { Handle } from '@sveltejs/kit';
-import { redirect } from '@sveltejs/kit';
+import { json, redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { createServerClient } from '@supabase/ssr';
 import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public';
-import { isPublicPath, loginPath } from '$lib/admin-auth';
+import { isApiPath, isPublicPath, loginPath } from '$lib/admin-auth';
 import '$lib/server/env';
 
 /* Supabase SSR 세션 — apps/myr-influencer/src/hooks.server.ts 골격 복사(로그인 유지 쿠키는 없다 — 시안 §2 는 이메일 · 비밀번호 · [로그인]만).
@@ -55,12 +55,15 @@ const supabase: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
-/* 세션 게이트 — 공개 경로(로그인 · /auth/* · robots) 밖에서 세션이 없으면 로그인으로.
+/* 세션 게이트 — 공개 경로(로그인 · /auth/* · robots) 밖에서 세션이 없으면 로그인으로(API 는 401 JSON).
    보조 가드다 — "운영자인가"(profiles.role='admin')는 콘솔 레이아웃 · 데이터를 주는 page load · action 의 requireOperator 가 정한다. */
 const gate: Handle = async ({ event, resolve }) => {
 	if (!isPublicPath(event.url.pathname)) {
 		const { user } = await event.locals.safeGetSession();
-		if (!user) redirect(302, loginPath(event.url.pathname + event.url.search));
+		if (!user) {
+			if (isApiPath(event.url.pathname)) return json({ ok: false, code: 'UNAUTHORIZED' }, { status: 401 });
+			redirect(302, loginPath(event.url.pathname + event.url.search));
+		}
 	}
 	return resolve(event);
 };

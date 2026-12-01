@@ -26,5 +26,5 @@ export const LOGIN_QUOTE = {
 	bg: '#FFB088'
 } as const;
 
-/** 초대한 곳 — 초대 정보 카드 */
-export const INVITER = 'MYR 파트너팀';
+/** 초대한 곳 — 초대 정보 카드 · 초대 메일 보낸 사람(운영 콘솔과 같은 값 · `@sellery/myr-core/invite-rules`) */
+export { INVITER } from '@sellery/myr-core/invite-rules';

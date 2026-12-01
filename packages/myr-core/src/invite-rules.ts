@@ -1,11 +1,29 @@
 /**
  * 크리에이터 초대 규칙(순수) — 토큰 형식 · 초대 링크 · 응답 코드 · 운영 문구(docs/myr.md 결정 14 · §4.2.1 10번 · 0070).
- * 콘솔(apps/myr-influencer)의 초대 화면 · 운영 API 와 이후 운영 콘솔(myr-admin)이 같이 쓴다. DB·환경 없음 — src/test/invite-rules.test.ts.
+ * 크리에이터 콘솔(apps/myr-influencer)의 초대 화면 · 운영 API 와 운영 콘솔(apps/myr-admin)의 [초대 보내기]가 같이 쓴다. DB·환경 없음 — src/test/invite-rules.test.ts.
  * 핸들 형식 · 예약어의 정답은 0070 SQL(`myr_handle_problem`) 이다 — 여기는 코드만 다룬다.
  */
 
 /** 초대 링크 유효기간(일) — 0070 `myr_app_admin_invite_create` 의 기본값과 같다(2026-11-04 대표 결정 30일) */
 export const INVITE_DAYS = 30;
+
+/** 초대한 곳 — 초대 메일 보낸 사람 · 크리에이터 콘솔 초대장 카드(운영자 이름 대신 고정 · 2026-11-25) */
+export const INVITER = 'MYR 파트너팀';
+
+/**
+ * 초대 유효기간 표시 — "12월 4일까지 · 30일 남음". 날짜는 한국 시각 기준. 만료 시각(expires_at)은 서버 값.
+ * left 는 남은 시간을 하루 단위로 올림(오늘 안에 끝나면 "오늘까지"). 크리에이터 콘솔 초대장 · 운영 콘솔 "초대를 보냈어요" 창이 같이 쓴다.
+ */
+export function inviteValidity(expiresAt: string, now: Date = new Date()): { until: string; left: string; expired: boolean } {
+	const end = new Date(expiresAt);
+	const ms = end.getTime() - now.getTime();
+	if (!Number.isFinite(ms) || ms <= 0) return { until: '', left: '', expired: true };
+	const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).formatToParts(end);
+	const m = parts.find((p) => p.type === 'month')?.value ?? '';
+	const d = parts.find((p) => p.type === 'day')?.value ?? '';
+	const days = Math.ceil(ms / 86_400_000);
+	return { until: `${m}월 ${d}일까지`, left: days <= 1 ? '오늘까지' : `${days}일 남음`, expired: false };
+}
 
 /** 토큰 = 64자리 소문자 hex(0070 `gen_random_bytes(32)`). 형식이 아니면 DB 를 부르지 않는다 */
 export const INVITE_TOKEN_RE = /^[0-9a-f]{64}$/;

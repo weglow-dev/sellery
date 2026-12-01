@@ -4,7 +4,9 @@
  * 값이 비어 있어도 실패하지 않는다(키 없는 로컬 · CI 더미) — service role 이 필요한 호출 시점에만 throw.
  *   - 메일 링크는 고객이 여는 **샵** 주소라 `PUBLIC_MYR_SHOP_URL`(없으면 패키지 기본값 myr-shop.vercel.app).
  *   - 결제 키(TOSS_SECRET_KEY)는 넣지 않는다 — 환불 실행 위치는 열린 결정 10(docs/myr-admin-plan.md §11).
+ *   - 크리에이터 초대 링크는 **크리에이터 콘솔** 주소로 만든다(`PUBLIC_MYR_INFLUENCER_URL` · 없으면 개발은 localhost:5179 · 배포는 myr-influencer.vercel.app).
  */
+import { dev } from '$app/environment';
 import { env } from '$env/dynamic/private';
 import { env as pub } from '$env/dynamic/public';
 import { PUBLIC_SUPABASE_URL } from '$env/static/public';
@@ -20,3 +22,6 @@ configureMyrCore({
 	mailFrom: env.MAIL_FROM,
 	shopUrl: pub.PUBLIC_MYR_SHOP_URL
 });
+
+/** 크리에이터 콘솔 주소(끝 / 없음) — 초대 링크 `<주소>/invite/<토큰>` 의 앞부분 */
+export const influencerConsoleUrl = (pub.PUBLIC_MYR_INFLUENCER_URL || (dev ? 'http://localhost:5179' : 'https://myr-influencer.vercel.app')).replace(/\/+$/, '');

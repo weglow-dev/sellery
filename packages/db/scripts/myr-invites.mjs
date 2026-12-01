@@ -1,4 +1,5 @@
-// MYR 크리에이터 초대 스크립트 — 운영 콘솔 myr-admin "크리에이터 초대" 화면이 생기기 전까지 터미널에서(docs/myr.md 결정 14 · §4.2.1 10번 · 0070).
+// MYR 크리에이터 초대 스크립트(docs/myr.md 결정 14 · §4.2.1 10번 · 0070). 2026-12-01 부터 발급(send)은 운영 콘솔 myr-admin [초대 보내기] —
+// 콘솔에 목록 · 취소 화면이 생기기 전까지 list · revoke 는 여기서(docs/myr-admin-plan.md §3).
 //
 //   node packages/db/scripts/myr-invites.mjs <cmd> [args]   (저장소 루트에서 · .env.local 의 CRON_SECRET · 선택 MYR_INFLUENCER_URL)
 //

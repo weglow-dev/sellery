@@ -19,7 +19,7 @@
 |---|---|---|---|
 | **1** | 로그인 · 홈(§2 · §3) | — | 게이트 |
 | **1** | 상품 검수(§4) | `myr-products.mjs review` · `revisions` · `review-revision` · 재고는 SQL | 크리에이터가 심사 요청을 시작하면 매일 쓴다 · 반려 의견을 터미널로 쓰기 어렵다 |
-| **1** | 크리에이터 초대(§5-1) | `myr-invites.mjs send` · `list` · `revoke` | 가입이 초대로만 된다(결정 14) |
+| **1** | 크리에이터 초대(§5-1) | **보내기는 콘솔(2026-12-01)** · 목록 · 취소는 아직 `myr-invites.mjs list` · `revoke` | 가입이 초대로만 된다(결정 14) |
 | 2 | 주문 · 송장 · 배송 완료 예외(§6) | `myr-ops.mjs orders` · `ship` · `ship-csv` · `undelivered` · `deliver` · 샵 `/api/ops/ship` · `/api/ops/deliver` | 이벗 자동 연동 전까지 발송 처리 · 배송 완료가 찍혀야 정산된다 |
 | 2 | 문의(§7-1) | 없음(크리에이터만 답변) | 크리에이터 미응답 대비 |
 | 2 | 파트너팀 톡(§7-2) | `myr-talk.mjs list [--waiting]` · `show` · `reply` | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
@@ -73,10 +73,12 @@
 ## 3. 크리에이터(screens §5)
 
 - 초대: `myr_app_admin_invite_create` · `myr_app_admin_invite_list(state, limit)` · `myr_app_admin_invite_revoke`(0070) · 메일은 크리에이터 콘솔 `/api/ops/invites` 와 같은 템플릿.
+- **[초대 보내기] 완료(2026-12-01)** — 크리에이터 화면 머리 버튼 → `POST /api/invites`(운영자 세션 `apiOperator`) → `@sellery/myr-core/server/invite` `issueInvite`(크리에이터 콘솔 운영 API 와 같은 함수) · 링크는 크리에이터 콘솔 주소(`PUBLIC_MYR_INFLUENCER_URL` · 없으면 개발 localhost:5179 · 배포 myr-influencer.vercel.app) · `invited_by` = 세션 운영자 이메일 · 보낸 사람 `INVITER`("MYR 파트너팀") · 만료일 표시 `inviteValidity` — 둘 다 `@sellery/myr-core/invite-rules` 로 옮겨 두 콘솔이 같이 쓴다. 같은 이메일로 기다리는 초대가 있으면 서버(0070)대로 새 링크로 다시 보내고 이전 링크를 취소한다(창 안내 "전에 보낸 링크는 이제 쓸 수 없어요").
+- 남은 것: 목록 탭(대기 · 가입 완료 · 만료 · 취소 · 요청됨) · 줄 동작([다시 보내기] · [취소]) · 홈 "새 초대 요청" 카드 — 시안이 아직 없다(screens §5-1 "운영에 필요해지면 붙인다"). 그때까지 `myr-invites.mjs list` · `revoke` 와 크리에이터 콘솔 `/api/ops/invites` 를 남긴다.
 - 사업자 · 정산 정보: `myr_app_admin_settle_infos` · `myr_app_admin_settle_info_check`(0085) — 화면에 띄운 값의 제출 시각을 같이 보낸다(그사이 바뀌면 `STALE`). 확인 · 반려하면 트리거(`sellers_myr_payout_refresh` · 0102)가 그 크리에이터 지급 건을 다시 정한다.
 - 지급 이력: 지급 목록 읽기 RPC(§11 새) 를 크리에이터로 거른 것 + `myr_payout_logs`.
 - 새로 만들 것: 크리에이터 목록 · 상세 · 정지 RPC(셀러리 0022~ 파트너 관리 패턴) · 계정 연결(`myr-creators.mjs account` 대체).
-- 없어지는 것: `myr-invites.mjs` · 크리에이터 콘솔 `/api/ops/invites`(콘솔 간 `CRON_SECRET` 호출이 필요 없어진다) · `myr-creators.mjs` 의 `settle-*`.
+- 없어지는 것: `myr-invites.mjs` · 크리에이터 콘솔 `/api/ops/invites`(콘솔 간 `CRON_SECRET` 호출이 필요 없어진다 · **목록 · 취소 화면이 생긴 뒤**) · `myr-creators.mjs` 의 `settle-*`.
 
 ## 4. 주문 · 송장(screens §6)
 

@@ -7,7 +7,8 @@ import { rejectOps } from '$lib/server/ops-auth';
 import { issueInvite, listInvites, revokeInvite } from '$lib/server/invite';
 
 /**
- * 운영 API — 크리에이터 초대(0070 · docs/myr.md §4.2.1 10번). 운영 콘솔(myr-admin "크리에이터 초대")이 생기기 전까지 `packages/db/scripts/myr-invites.mjs` 가 부른다.
+ * 운영 API — 크리에이터 초대(0070 · docs/myr.md §4.2.1 10번). `packages/db/scripts/myr-invites.mjs` 가 부른다 — 발급은 2026-12-01 부터 운영 콘솔 [초대 보내기](myr-admin `/api/invites` · 같은 `issueInvite`),
+ * 목록 · 취소는 운영 콘솔에 화면이 생기기 전까지 여기(docs/myr-admin-plan.md §3).
  *   GET    ?state=pending|used|expired|revoked|requested&limit=100   → { ok, invites }
  *   POST   { email, by? }   발급(같은 이메일의 이전 링크 취소) + 초대 메일 → { ok, invite: { email, link, expiresAt, reissued, mailed, mailReason } }
  *          링크는 이 콘솔 주소(요청 오리진) 기준 — 운영 스크립트가 가리킨 콘솔로 링크가 만들어진다. 메일이 안 나가도 링크로 전달할 수 있다
