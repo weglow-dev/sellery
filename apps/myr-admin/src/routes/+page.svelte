@@ -74,7 +74,7 @@
 		<!-- ② 카드 두 개 — 모바일은 위아래로 쌓은 가로 카드(아이콘 · 글 · 숫자) · PC 는 히어로 옆 두 칸(lg:contents 로 그리드에 바로) -->
 		<div class="col-span-2 flex flex-col gap-2.5 lg:contents">
 			<!-- 세금계산서 확인 대기 — 확인하면 다음 자동 이체(영업일 오후 1시)에 지급 · 확인할 게 없으면(서버 tone grey) 회색 카드 -->
-			<a href="/tax?tab=chk" class="flex min-w-0 items-center gap-3.5 rounded-[22px] border px-[18px] py-4 transition-colors lg:flex-col lg:items-stretch lg:justify-between lg:rounded-3xl lg:p-[22px] {h.tax.tone === 'grey' ? 'border-white/8 bg-white/3 hover:border-white/28' : 'border-accent/25 bg-accent/7 hover:border-accent/55'}">
+			<a href="/payouts/tax?tab=chk" class="flex min-w-0 items-center gap-3.5 rounded-[22px] border px-[18px] py-4 transition-colors lg:flex-col lg:items-stretch lg:justify-between lg:rounded-3xl lg:p-[22px] {h.tax.tone === 'grey' ? 'border-white/8 bg-white/3 hover:border-white/28' : 'border-accent/25 bg-accent/7 hover:border-accent/55'}">
 				<span class="flex shrink-0 items-center justify-between">
 					<span class="flex h-[38px] w-[38px] items-center justify-center rounded-xl lg:h-10 lg:w-10 {h.tax.tone === 'grey' ? 'bg-white/6' : 'bg-accent/16 text-accent'}"><Icon id="doc" size={19} /></span>
 					<span class="hidden text-[32px] font-extrabold tracking-[-0.04em] tabular-nums lg:block {h.tax.tone === 'grey' ? '' : 'text-accent'}">{h.tax.n}</span>

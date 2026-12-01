@@ -90,7 +90,7 @@
 		</div>
 	{/if}
 	<!-- 세금계산서 상세로(2026-11-30 · 승인번호 · 홈택스 대조 값 · 다시 제출 요청) -->
-	{#if p?.taxId}<a href="/tax/{p.taxId}" class="flex h-11 items-center justify-center gap-1.5 rounded-[14px] text-[13.5px] font-bold text-white/70 hover:bg-white/4 hover:text-fg">세금계산서 열기<Icon id="chev" size={15} sw={2.2} /></a>{/if}
+	{#if p?.taxId}<a href="/payouts/tax/{p.taxId}" class="flex h-11 items-center justify-center gap-1.5 rounded-[14px] text-[13.5px] font-bold text-white/70 hover:bg-white/4 hover:text-fg">세금계산서 열기<Icon id="chev" size={15} sw={2.2} /></a>{/if}
 {/snippet}
 
 {#if !p}

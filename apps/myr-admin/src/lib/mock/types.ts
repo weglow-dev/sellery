@@ -199,8 +199,9 @@ export interface TaxRaw {
 	/** 기다린 시간 — 서버가 제출 시각으로 계산 */
 	waited: string | null;
 	overdue: boolean;
-	/** 낸 합계가 지금 합계와 다르면 낸 값 */
+	/** 낸 합계가 지금 합계와 다르면 낸 값 · 그때 공급가액 · 세액(서버 myr_tax_invoice_amounts 값) */
 	sentTotal: number | null;
+	sentSplit: { supply: number; vat: number } | null;
 	redoWhy: string | null;
 	log: LogEntry[];
 }
@@ -223,6 +224,12 @@ export interface TaxView extends TaxRaw {
 	/** 확인이 거절될 이유(낸 뒤 합계가 바뀜) */
 	blocked: string | null;
 	actions: TaxAction[];
+	/** 목록 줄 칩(시안) — 상태 · 기한 지남(제출 전 · 다시 제출 필요) · 지급 건 상태 */
+	rowChips: Chip[];
+	/** 상세 왼쪽 금액 — 낸 세금계산서 금액(아직 안 냈으면 지금 합계) · diff = 지금 합계와 다름(빨강) */
+	sent: { total: number; supply: number; vat: number; diff: boolean };
+	/** 상세 발행 기한 줄 — 기한이 지난 제출 전 · 다시 제출 필요만("11월 10일까지 · 기한 지남") */
+	dueText: string | null;
 }
 
 // ───────── 홈 · 메뉴 ─────────

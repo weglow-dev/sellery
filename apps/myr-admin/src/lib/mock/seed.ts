@@ -311,6 +311,7 @@ const T = (creatorId: string, total: number, supply: number, vat: number, status
 	waited: null,
 	overdue: false,
 	sentTotal: null,
+	sentSplit: null,
 	redoWhy: null,
 	log: [],
 	...x
@@ -324,6 +325,7 @@ export const seedTaxes = (): TaxRaw[] => [
 		submittedAt: '11월 15일 오후 5:02',
 		waited: '2일째',
 		sentTotal: 96000,
+		sentSplit: { supply: 87273, vat: 8727 },
 		log: [{ at: '11월 15일 오후 5:02', text: '승인번호를 냈어요 · 낸 합계 ₩96,000', who: '크리에이터' }]
 	}),
 	T('c17', 112200, 102000, 10200, 'chk', { approvalNo: '20261116-41000090-21557740', submittedAt: '11월 16일 오전 11:20', waited: '23시간', log: [sub('11월 16일 오전 11:20')] }),
