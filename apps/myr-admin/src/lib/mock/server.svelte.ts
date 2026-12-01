@@ -569,7 +569,6 @@ class MockServer {
 			/** 계좌 확인 필요 — 보류 이유 기준(예금주 불일치 · 크리에이터가 아직 다시 안 냄) */
 			account: v.filter((x) => x.holdKinds.includes('account')),
 			retry: fk('retry').length,
-			hold: v.filter((x) => x.tabs.includes('hold')),
 			sending: v.filter((x) => x.tabs.includes('sending')).length,
 			taxChk: this.taxes.filter((t) => t.status === 'chk'),
 			taxOverdue: tx.filter((t) => t.overdue).length,
@@ -650,13 +649,13 @@ class MockServer {
 			]),
 			row('payouts', '지급', 'm_payouts', '/payouts', [
 				chip('운영 확인 필요', opsN, 'red', '/payouts?tab=fail'),
-				chip('계좌 확인 필요', c.account.length, 'orange', '/payouts?tab=hold'),
-				chip('재시도 대기', c.retry, 'grey', '/payouts?tab=fail'),
-				chip('지급 보류', c.hold.length, 'grey', '/payouts?tab=hold')
+				chip('계좌 확인 필요', c.account.length, 'orange', '/payouts?tab=hold')
+				// 재시도 대기(자동으로 다시 보냄) · 지급 보류(크리에이터 · 다른 화면에서 풀림)는 운영 할 일이 아니라 뺐다(2026-12-01)
 			]),
+			// 세금계산서 — 확인 대기가 운영 할 일이라 먼저 · 빨강(확인해야 지급된다) · 기한 지남(크리에이터 차례)은 뒤로 · 주황 숫자(계좌 확인 필요와 같은 모양 · 2026-12-01)
 			row('tax', '세금계산서', 'm_tax', '/payouts/tax', [
-				chip('기한 지남', late, 'red', tx.some((t) => t.status === 'none') ? '/payouts/tax?tab=none' : '/payouts/tax?tab=redo'),
-				chip('확인 대기', chk, 'orange', '/payouts/tax?tab=chk')
+				chip('확인 대기', chk, 'red', '/payouts/tax?tab=chk'),
+				chip('기한 지남', late, 'orange', tx.some((t) => t.status === 'none') ? '/payouts/tax?tab=none' : '/payouts/tax?tab=redo')
 			])
 		];
 		const hot = rows.reduce((a, r) => a + r.chips.filter((x) => x.tone === 'red').length, 0);
