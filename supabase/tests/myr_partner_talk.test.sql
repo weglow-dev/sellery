@@ -5,10 +5,10 @@ select plan(39);
 -- ---------- 권한 ----------
 select function_privs_are('public', f, a::text[], 'anon', '{}'::text[], 'anon 은 ' || f || ' 불가')
   from (values ('myr_app_partner_talk_of_user', '{uuid,boolean}'), ('myr_app_partner_unread_of_user', '{uuid}'), ('myr_app_partner_send_of_user', '{uuid,text}'),
-               ('myr_app_admin_partner_threads', '{boolean}'), ('myr_app_admin_partner_talk', '{uuid,boolean}'), ('myr_app_admin_partner_reply', '{uuid,text,uuid}')) v(f, a);
+               ('myr_app_admin_partner_threads', '{boolean,timestamptz}'), ('myr_app_admin_partner_talk', '{uuid,boolean,timestamptz}'), ('myr_app_admin_partner_reply', '{uuid,text,uuid}')) v(f, a);
 select function_privs_are('public', f, a::text[], 'authenticated', '{}'::text[], 'authenticated 는 ' || f || ' 불가')
   from (values ('myr_app_partner_talk_of_user', '{uuid,boolean}'), ('myr_app_partner_unread_of_user', '{uuid}'), ('myr_app_partner_send_of_user', '{uuid,text}'),
-               ('myr_app_admin_partner_threads', '{boolean}'), ('myr_app_admin_partner_talk', '{uuid,boolean}'), ('myr_app_admin_partner_reply', '{uuid,text,uuid}')) v(f, a);
+               ('myr_app_admin_partner_threads', '{boolean,timestamptz}'), ('myr_app_admin_partner_talk', '{uuid,boolean,timestamptz}'), ('myr_app_admin_partner_reply', '{uuid,text,uuid}')) v(f, a);
 select is(array[has_table_privilege('anon', 'public.myr_partner_messages', 'select'), has_table_privilege('authenticated', 'public.myr_partner_messages', 'select'),
                 has_table_privilege('anon', 'public.myr_partner_threads', 'select'), has_table_privilege('authenticated', 'public.myr_partner_threads', 'select')],
           array[false, false, false, false], '표는 anon · authenticated 가 못 본다');

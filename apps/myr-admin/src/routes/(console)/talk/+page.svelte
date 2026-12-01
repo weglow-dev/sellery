@@ -1,30 +1,32 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { talk, type TalkTab } from '$lib/mock/talk.svelte';
+	import { PARTNER_BODY_MAX, partnerBodyOk } from '@sellery/myr-core/partner-talk';
+	import { talk } from '$lib/talk-counts.svelte';
+	import { EMPTY, convView, rowsView, sumText, tabsOf, type TalkTab } from '$lib/talk-view';
 	import { app } from '$lib/state.svelte';
 	import { setParams } from '$lib/url';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
-	/** 파트너팀 톡 — docs/myr-admin-screens.md §7-2(0125). 크리에이터 ↔ 운영 대화방 · 크리에이터마다 방 하나 · 글만 · 실시간 아님.
-	 *  PC: 왼쪽 대화방 목록(탭 답할 차례 · 전체) + 오른쪽 대화 — 고른 방이 없으면 목록 첫 방을 연다(주소는 그대로).
+	/** 파트너팀 톡 — docs/myr-admin-screens.md §7-2(0125 · 0131). 크리에이터 ↔ 운영 대화방 · 크리에이터마다 방 하나 · 글만 · 실시간 아님(열 때 · 보낼 때 새로 읽는다).
+	 *  PC: 왼쪽 대화방 목록(탭 답할 차례 · 전체) + 오른쪽 대화 — 고른 방이 없으면 목록 첫 방을 연다(주소는 그대로 · 읽음 표시 안 함).
 	 *  모바일: 목록 → 방을 누르면 하단 탭까지 덮는 전체 화면 대화([뒤로] · [크리에이터] · [↑]).
-	 *  탭은 ?tab= · 고른 방은 ?cr=(크리에이터 id · 크리에이터 상세 [파트너팀 톡 열기]가 /talk?cr=c7 로 온다 · 방을 고를 때만 기록을 쌓아 뒤로가기로 닫힌다).
-	 *  줄 · 말풍선 묶음 · 칩 · 안내 · 거절 문구는 서버(목) 값 — 화면은 그린다 */
-	const tabs = $derived(talk.tabs());
+	 *  탭은 ?tab= · 고른 방은 ?cr=(크리에이터 id · 고르면 운영 읽음 · 방을 고를 때만 기록을 쌓아 뒤로가기로 닫힌다).
+	 *  답할 차례 · 안 읽음 · 기다린 분 · 탭 숫자는 서버 값(+page.server.ts) — 화면은 글자 · 말풍선 묶음만(lib/talk-view.ts) */
+	let { data } = $props();
+	const tabs = $derived(tabsOf(data.counts));
 	const cr = $derived(page.url.searchParams.get('cr'));
-	const crConv = $derived(cr ? talk.room(cr) : null);
-	// 크리에이터 상세에서 운영이 답한 방으로 들어오면 전체 탭에서 보인다
-	const tab = $derived((page.url.searchParams.get('tab') as TalkTab | null) ?? (crConv && !crConv.waiting ? 'all' : 'wait'));
-	const rows = $derived(talk.rooms(tab));
+	const tab = $derived<TalkTab>(data.tab);
+	const rows = $derived(rowsView(data.rows));
 	/** PC 에서 오른쪽에 열린 방 — 주소의 cr, 없으면 목록 첫 방 */
-	const selId = $derived(cr ?? talk.firstRoomId(tab));
-	const conv = $derived(cr ? crConv : selId ? talk.room(selId) : null);
+	const selId = $derived(cr ?? data.rows[0]?.seller_id ?? null);
+	const conv = $derived(data.conv ? convView(data.conv) : null);
 
-	// 열면 운영 읽음(공용) — 주소로 고른 방만. 자동으로 연 첫 방은 누르기 전까지 안 읽은 수가 남는다
-	$effect(() => {
-		if (cr) talk.open(cr);
+	// 머리 아이콘 · 메뉴 배지 숫자 — 열 때 · 답장 뒤 서버 값으로
+	$effect.pre(() => {
+		if (data.counts) talk.real = data.counts;
 	});
 
 	let pushed = $state(false);
@@ -43,33 +45,42 @@
 		setParams(page.url, { tab: id, cr: null });
 	}
 
-	// 답장 입력 — 1~2,000자 · Enter 보내기 · Shift+Enter 줄바꿈(한글 조합 중 Enter 는 무시)
+	// 답장 입력 — 1~2,000자(입력 형식 · 서버 myr_partner_body_ok 가 최종) · Enter 보내기 · Shift+Enter 줄바꿈(한글 조합 중 Enter 는 무시)
 	let draft = $state('');
 	let err = $state('');
+	let sending = $state(false);
 	$effect(() => {
 		void selId;
 		draft = '';
 		err = '';
 	});
 	const lines = $derived(Math.min(5, Math.max(1, draft.split('\n').length)));
-	const count = $derived(`${draft.length.toLocaleString('ko-KR')}/2,000`);
-	const ready = $derived(draft.trim().length > 0);
+	const count = $derived(`${draft.length.toLocaleString('ko-KR')}/${PARTNER_BODY_MAX.toLocaleString('ko-KR')}`);
+	const ready = $derived(partnerBodyOk(draft) && !sending);
 
-	function send() {
-		if (!selId) return;
-		const r = talk.send(selId, draft);
-		if (!r.ok) {
-			err = r.msg;
-			return;
+	async function send() {
+		if (!selId || !conv || !ready) return;
+		sending = true;
+		try {
+			const res = await fetch(`/api/talk/${selId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: draft }) }).catch(() => null);
+			const r = (await res?.json().catch(() => null)) as { ok?: boolean; message?: unknown } | null;
+			if (!res?.ok || !r?.ok) {
+				err = typeof r?.message === 'string' ? r.message : '보내지 못했어요. 잠시 뒤 다시 시도해 주세요';
+				return;
+			}
+			const name = conv.name;
+			draft = '';
+			err = '';
+			await invalidateAll();
+			app.showToast(`${name}에게 답장을 보냈어요 · 크리에이터 콘솔 톡 아이콘에 점이 붙어요`);
+		} finally {
+			sending = false;
 		}
-		draft = '';
-		err = '';
-		app.showToast(r.msg);
 	}
 	function key(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
 			e.preventDefault();
-			send();
+			void send();
 		}
 	}
 
@@ -135,7 +146,7 @@
 			</span>
 		</button>
 	{:else}
-		<p class="border-t border-white/6 px-5 py-16 text-center text-[14px] text-white/55">{talk.empty(tab)}</p>
+		<p class="border-t border-white/6 px-5 py-16 text-center text-[14px] text-white/55">{EMPTY[tab]}</p>
 	{/each}
 {/snippet}
 
@@ -176,18 +187,18 @@
 					oninput={() => (err = '')}
 					onkeydown={key}
 					rows={lines}
-					maxlength="2000"
+					maxlength={PARTNER_BODY_MAX}
 					aria-label="크리에이터에게 보낼 답장"
 					placeholder="답장을 적어 주세요"
 					class="no-bar block w-full resize-none border-0 bg-transparent p-0 text-[15px] leading-[22px] text-fg outline-none"
 				></textarea>
 			</div>
 			{#if mobile}
-				<button type="button" onclick={send} aria-label="보내기" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-colors {ready ? 'bg-accent text-bg' : 'bg-white/8 text-white/45'}">
+				<button type="button" onclick={send} disabled={!ready} aria-label="보내기" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-colors {ready ? 'bg-accent text-bg' : 'bg-white/8 text-white/45'}">
 					<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
 				</button>
 			{:else}
-				<button type="button" onclick={send} class="h-12 shrink-0 rounded-[14px] px-[18px] text-[14.5px] font-extrabold transition-colors {ready ? 'bg-accent text-bg' : 'bg-white/8 text-white/45'}">보내기</button>
+				<button type="button" onclick={send} disabled={!ready} class="h-12 shrink-0 rounded-[14px] px-[18px] text-[14.5px] font-extrabold transition-colors {ready ? 'bg-accent text-bg' : 'bg-white/8 text-white/45'}">보내기</button>
 			{/if}
 		</div>
 		{#if err}<p class="mt-2 ml-0.5 text-[12.5px] font-semibold text-danger-fg" role="alert">{err}</p>{/if}
@@ -203,7 +214,7 @@
 	<!-- 머리(시안) — 큰 제목 "파트너팀 톡" + 요약 · PC 는 제목 32px 왼쪽 · 요약 오른쪽, 모바일은 제목 26px 아래 요약 -->
 	<div class="mt-1.5 lg:mt-0 lg:flex lg:min-h-[52px] lg:items-center lg:justify-between lg:gap-4">
 		<h1 class="text-[26px] font-extrabold tracking-[-0.03em] lg:text-[32px]">파트너팀 톡</h1>
-		<p class="mt-1.5 text-[13px] text-white/55 tabular-nums lg:mt-0 lg:text-[14px]">{talk.sum}</p>
+		<p class="mt-1.5 text-[13px] text-white/55 tabular-nums lg:mt-0 lg:text-[14px]">{sumText(data.counts)}</p>
 	</div>
 
 	<!-- PC — 왼쪽 대화방 목록 · 오른쪽 대화 -->

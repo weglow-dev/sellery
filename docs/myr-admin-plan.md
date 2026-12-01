@@ -22,7 +22,7 @@
 | **1** | 크리에이터 초대(§5-1) | **보내기는 콘솔(2026-12-01)** · 목록 · 취소는 아직 `myr-invites.mjs list` · `revoke` | 가입이 초대로만 된다(결정 14) |
 | 2 | 주문 · 송장 · 배송 완료 예외(§6) | `myr-ops.mjs orders` · `ship` · `ship-csv` · `undelivered` · `deliver` · 샵 `/api/ops/ship` · `/api/ops/deliver` | 이벗 자동 연동 전까지 발송 처리 · 배송 완료가 찍혀야 정산된다 |
 | 2 | 문의(§7-1) | 없음(크리에이터만 답변) | 크리에이터 미응답 대비 |
-| 2 | 파트너팀 톡(§7-2) | `myr-talk.mjs list [--waiting]` · `show` · `reply` | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
+| 2 | 파트너팀 톡(§7-2) | **콘솔(2026-12-01 · 0131)** — 스크립트 `myr-talk.mjs` 는 지웠다 | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
 | 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | `myr-creators.mjs list` · `account` · `settle-info` · `settle-verify` · `settle-reject` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
 | 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` | 회수 확인이 있어야 환불이 나간다 |
 | 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
@@ -120,8 +120,9 @@
 
 | 화면 동작 | RPC | 거절 코드 · 응답 |
 |---|---|---|
-| 대화방 목록 · 답할 차례 탭 | `myr_app_admin_partner_threads(p_waiting_only)` | `[{seller_id, handle, name, last_sender, last_preview, last_message_at, waiting, unread}]` — 답할 차례 먼저 · 최근 순 · 메시지 없는 방은 안 나옴 |
-| 대화 열기(운영 읽음) | `myr_app_admin_partner_talk(p_seller, p_mark_read)` | `NOT_FOUND` · `{messages[{id, sender, body, created_at}], unread}` — 최근 300개 |
+| 대화방 목록 · 답할 차례 탭 | `myr_app_admin_partner_threads(p_waiting_only, p_now)` | `[{seller_id, handle, name, seller{id, name, handle, avatar_url, platform}, last_sender, last_preview, last_message_at, waiting, wait_mins, unread}]` — 답할 차례 먼저 · 최근 순 · 메시지 없는 방은 안 나옴(0131 · seller · wait_mins 추가) |
+| 대화 열기(운영 읽음) | `myr_app_admin_partner_talk(p_seller, p_mark_read, p_now)` | `NOT_FOUND` · `{seller, messages[{id, sender, body, created_at}], unread, waiting, wait_mins, last_sender}` — 최근 300개 · 메시지가 없는 크리에이터도 연다(0131) |
+| 탭 숫자 · 홈 · 메뉴 배지 | `myr_app_admin_partner_counts(p_now)` | `{waiting, total, oldest_wait_mins}` — 목록 RPC 결과를 센다(0131) |
 | 답장 | `myr_app_admin_partner_reply(p_seller, p_body, p_admin)` | `NOT_FOUND` · `BAD_BODY{max}`(`myr_partner_body_max`) · `{message}` |
 
 - 판정은 DB 함수가 한다: 답할 차례 `myr_partner_waiting` · 운영 안 읽음 `myr_partner_admin_unread` · 본문 형식 `myr_partner_body_ok`. 화면은 응답 `waiting` · `unread` 를 그대로 쓴다.
@@ -131,11 +132,16 @@
 
 | 새로 만들 것 | 이유 |
 |---|---|
-| 운영용 메시지 JSON(`admin_user_id` → 운영자 이름) | 운영끼리 누가 답했는지 표시 — 지금 `myr_partner_message_json` 은 크리에이터와 같은 모양이라 운영자가 없다(크리에이터에게는 계속 숨긴다) |
-| 홈 · 메뉴 배지 카운트 RPC(답할 차례 수 · 가장 오래 기다린 시각) | 목록 RPC 를 홈에서 통째로 읽지 않게 |
+| ~~운영용 메시지 JSON(`admin_user_id` → 운영자 이름)~~ — 필요 없음(2026-12-01 · 말풍선은 "MYR 운영팀") | 운영끼리 누가 답했는지 표시 — 지금 `myr_partner_message_json` 은 크리에이터와 같은 모양이라 운영자가 없다(크리에이터에게는 계속 숨긴다) |
+| ~~홈 · 메뉴 배지 카운트 RPC(답할 차례 수 · 가장 오래 기다린 시각)~~ — 0131 `myr_app_admin_partner_counts` | 목록 RPC 를 홈에서 통째로 읽지 않게 |
 | 크리에이터 상세 [파트너팀 톡 열기] | `myr_app_admin_partner_talk(seller)` 로 메시지 없는 크리에이터에게도 먼저 답장할 수 있다(방은 답장 때 생긴다) |
 
-- 없어지는 것: `packages/db/scripts/myr-talk.mjs`.
+- 없어지는 것: `packages/db/scripts/myr-talk.mjs` — **0131 에서 지움**.
+- **완료(2026-12-01 · 0131)** — 운영 콘솔 `/talk` 목록 · 대화 · 답장 · 홈/메뉴 배지가 실데이터.
+    - 기다린 시간은 서버 `wait_mins`(`myr_partner_wait_mins` — 답할 차례일 때만 · 지난 분 `myr_minutes_since`) · 화면은 "N분째 · N시간째 · N일째" 글자만.
+    - 운영자 이름 JSON 은 만들지 않았다 — 운영 콘솔은 계정 하나로 쓰고 말풍선은 "MYR 운영팀"(2026-12-01 결정). `admin_user_id` 에는 세션 운영자 id 가 남는다.
+    - 화면 글자 · 말풍선 묶음은 `apps/myr-admin/src/lib/talk-view.ts`(순수 · 시각은 Asia/Seoul) · 답장 API `/api/talk/[seller]`.
+    - 아직: 크리에이터 상세 [파트너팀 톡 열기]는 크리에이터 화면이 목이라 목 id 로 열린다(크리에이터 화면을 실데이터로 바꿀 때 같이).
 
 ## 6. 교환 · 환불(screens §8)
 

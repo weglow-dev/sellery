@@ -300,6 +300,15 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0131 운영 콘솔 파트너팀 톡 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /last_?[sS]ender\s*===?\s*['"]seller['"]|['"]seller['"]\s*===?\s*[\w.]*last_?[sS]ender/,
+    why: "답할 차례(마지막 메시지가 크리에이터)를 화면에서 판정 — 서버 값 waiting(myr_partner_waiting · 0125)을 쓴다",
+  },
+  {
+    re: /(Date\.now\(\)|\.getTime\(\))\s*-[^\n]*\/\s*(60_?000|6e4)\b/,
+    why: "지난 분(기다린 시간)을 화면에서 계산 — 서버 값 wait_mins(myr_partner_wait_mins · myr_minutes_since · 0131)를 쓴다",
+  },
   {
     re: /['"`](지급 중|지급 지연|지급 실패|지급 확인 중)['"`]/,
     why: "크리에이터 지급 상태 문구를 화면에서 다시 정함 — 서버 값 payoutLabel(myr_payout_creator_label · 0111)을 쓴다",

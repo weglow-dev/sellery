@@ -2,23 +2,28 @@ import type { Handle } from '@sveltejs/kit';
 import { json, redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { createServerClient } from '@supabase/ssr';
+import { dev } from '$app/environment';
 import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public';
 import { isApiPath, isPublicPath, loginPath } from '$lib/admin-auth';
 import '$lib/server/env';
 
 /* Supabase SSR 세션 — apps/myr-influencer/src/hooks.server.ts 골격 복사(로그인 유지 쿠키는 없다 — 시안 §2 는 이메일 · 비밀번호 · [로그인]만).
    요청마다 createServerClient 1회 → locals.supabase · locals.safeGetSession(). cookieOptions 는 지정하지 않는다 — host-only(자기 도메인).
-   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — 게이트는 세션 없음으로 본다. */
+   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — 게이트는 세션 없음으로 본다.
+   개발 서버(dev)에서는 — ① 세션 쿠키의 Secure 를 뺀다(SvelteKit 은 http://localhost 밖이면 Secure 를 붙여 IP 주소 · 휴대폰으로 열면 브라우저가 쿠키를 버린다 ·
+   다른 쿠키와 같은 secure: !dev 규칙) ② 쿠키 이름을 앱마다 따로 둔다(쿠키는 포트를 구분하지 않아 localhost 의 샵 · 크리에이터 콘솔 · 운영 콘솔이 같은
+   sb-<ref>-auth-token 을 덮어써 서로 로그아웃시킨다). 배포는 앱마다 도메인이 달라 기본 이름 · Secure 그대로다(2026-12-01). */
 const supabase: Handle = async ({ event, resolve }) => {
 	let authHeaders: Record<string, string> = {};
 	event.locals.supabase =
 		PUBLIC_SUPABASE_URL && PUBLIC_SUPABASE_ANON_KEY
 			? createServerClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, {
+					cookieOptions: dev ? { name: 'sb-myr-admin-auth-token' } : undefined,
 					cookies: {
 						getAll: () => event.cookies.getAll(),
 						setAll: (cookiesToSet, headers) => {
 							try {
-								for (const { name, value, options } of cookiesToSet) event.cookies.set(name, value, { ...options, path: '/' });
+								for (const { name, value, options } of cookiesToSet) event.cookies.set(name, value, { ...options, path: '/', secure: !dev });
 							} catch (e) {
 								// 응답이 나간 뒤의 쿠키 쓰기는 SvelteKit 이 throw 한다 — 아래에서 resolve 전에 토큰 갱신을 끝내 두므로 정상 경로에선 오지 않는다(apps/myr-shop 과 같은 처리)
 								console.warn('[hooks] 응답 뒤 세션 쿠키 쓰기 무시', e);

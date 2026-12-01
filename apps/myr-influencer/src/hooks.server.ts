@@ -2,18 +2,23 @@ import type { Handle } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { createServerClient } from '@supabase/ssr';
+import { dev } from '$app/environment';
 import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public';
 import { SESSION_ONLY_COOKIE, isPublicPath, loginPath } from '$lib/console-auth';
 import '$lib/server/env';
 
 /* Supabase SSR 세션 — apps/myr-shop/src/hooks.server.ts 골격 복사.
    요청마다 createServerClient 1회 → locals.supabase · locals.safeGetSession(). cookieOptions 는 지정하지 않는다 — host-only(샵과 쿠키를 나누지 않는다 · 도메인이 다르다).
-   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — 게이트는 세션 없음으로 본다. */
+   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — 게이트는 세션 없음으로 본다.
+   개발 서버(dev)에서는 — ① 세션 쿠키의 Secure 를 뺀다(SvelteKit 은 http://localhost 밖이면 Secure 를 붙여 IP 주소 · 휴대폰으로 열면 브라우저가 쿠키를 버린다 ·
+   다른 쿠키와 같은 secure: !dev 규칙) ② 쿠키 이름을 앱마다 따로 둔다(쿠키는 포트를 구분하지 않아 localhost 의 샵 · 크리에이터 콘솔 · 운영 콘솔이 같은
+   sb-<ref>-auth-token 을 덮어써 서로 로그아웃시킨다). 배포는 앱마다 도메인이 달라 기본 이름 · Secure 그대로다(2026-12-01). */
 const supabase: Handle = async ({ event, resolve }) => {
 	let authHeaders: Record<string, string> = {};
 	event.locals.supabase =
 		PUBLIC_SUPABASE_URL && PUBLIC_SUPABASE_ANON_KEY
 			? createServerClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, {
+					cookieOptions: dev ? { name: 'sb-myr-influencer-auth-token' } : undefined,
 					cookies: {
 						getAll: () => event.cookies.getAll(),
 						setAll: (cookiesToSet, headers) => {
@@ -22,7 +27,7 @@ const supabase: Handle = async ({ event, resolve }) => {
 							const sessionOnly = event.locals.sessionOnly ?? event.cookies.get(SESSION_ONLY_COOKIE) === '1';
 							try {
 								for (const { name, value, options } of cookiesToSet) {
-									const opts = { ...options, path: '/' };
+									const opts = { ...options, path: '/', secure: !dev };
 									if (sessionOnly && value && (opts.maxAge ?? 1) > 0) {
 										delete opts.maxAge;
 										delete opts.expires;

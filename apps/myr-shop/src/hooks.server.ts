@@ -1,12 +1,15 @@
 import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { createServerClient } from '@supabase/ssr';
+import { dev } from '$app/environment';
 import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public';
 import { isNoindexPath } from '$lib/seo';
 
 /* Supabase SSR 세션 — apps/shop/src/hooks.server.ts 골격 복사(docs/myr.md §7 S3 · 링크 유입 쿠키 훅은 MYR 에 없다).
    요청마다 createServerClient 1회 → locals.supabase · locals.safeGetSession(). cookieOptions 는 지정하지 않는다 — host-only.
-   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — locals.supabase = null → 로그아웃 상태로 렌더. */
+   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — locals.supabase = null → 로그아웃 상태로 렌더.
+   개발 서버(dev)에서는 세션 쿠키의 Secure 를 뺀다 — SvelteKit 은 http://localhost 밖이면 Secure 를 붙여 IP 주소 · 휴대폰으로 열면 브라우저가 쿠키를 버린다(다른 쿠키와 같은 secure: !dev 규칙).
+   쿠키 이름은 기본 그대로 둔다 — 브라우저 Supabase 클라이언트(lib/supabase-browser.ts)가 같은 이름을 읽는다(콘솔 두 개가 개발 서버에서 이름을 따로 둔다 · 2026-12-01). */
 const supabase: Handle = async ({ event, resolve }) => {
 	let authHeaders: Record<string, string> = {};
 	event.locals.supabase =
@@ -16,7 +19,7 @@ const supabase: Handle = async ({ event, resolve }) => {
 						getAll: () => event.cookies.getAll(),
 						setAll: (cookiesToSet, headers) => {
 							try {
-								for (const { name, value, options } of cookiesToSet) event.cookies.set(name, value, { ...options, path: '/' });
+								for (const { name, value, options } of cookiesToSet) event.cookies.set(name, value, { ...options, path: '/', secure: !dev });
 							} catch (e) {
 								// 응답이 나간 뒤의 쿠키 쓰기는 SvelteKit 이 throw 한다 — 갱신 콜백 안의 처리되지 않은 에러라 dev 서버(Node)가 통째로 죽는다.
 								// 아래에서 resolve 전에 세션을 끝내 두므로 정상 경로에선 오지 않는다. 와도 서버는 살리고 로그만
