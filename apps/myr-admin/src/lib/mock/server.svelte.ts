@@ -5,7 +5,7 @@ import { products } from './products.svelte';
 import { cs } from './cs.svelte';
 import { orders } from './orders.svelte';
 import { settle } from './settle.svelte';
-import { talk } from './talk.svelte';
+import { talk } from '../talk-counts.svelte';
 import { NOW, ME, OTHER_COUNTS, seedCreators, seedPayouts, seedProvider, seedTaxes } from './seed';
 import type {
 	Chip,

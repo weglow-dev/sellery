@@ -7,11 +7,13 @@
 	import TopNav from '$lib/components/TopNav.svelte';
 	import Toast from '$lib/components/Toast.svelte';
 	import { products } from '$lib/mock/products.svelte';
+	import { talk } from '$lib/talk-counts.svelte';
 
 	let { data, children } = $props();
 	// 실데이터로 바뀐 화면의 숫자(홈 · 메뉴 배지) — 서버 값을 목 숫자 대신
 	$effect.pre(() => {
 		products.real = data.productCounts;
+		talk.real = data.talkCounts;
 	});
 	let main: HTMLElement | undefined = $state();
 
