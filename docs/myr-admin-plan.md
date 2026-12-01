@@ -7,7 +7,7 @@
 
 ## 0. 공통
 
-- 앱: `apps/myr-admin`(아직 없음 · M6) · 게이트 `profiles.role='admin'`(셀러리 `requireAdmin()` 복사) · noindex.
+- 앱: `apps/myr-admin`(화면은 목 데이터 · Vercel `myr-admin` 2026-12-01) · 게이트 `profiles.role='admin'` — **로그인 완료(2026-12-01)**: `hooks.server.ts`(세션 없으면 `/login?next=`) · `lib/server/operator.ts` `requireOperator`(`app_role()` 을 세션 클라이언트로 · 요청당 1회 · `op.actor` = `admin:<user id>`) · API 는 `apiOperator`(401 · 403 JSON) · 화면은 `(console)` 그룹(아직 `ssr=false` — 화면을 서버 데이터로 바꾸면 지운다 · 그때 데이터를 주는 page load · action 이 각자 `requireOperator`). 계정은 `myradmin@weglow.biz` 하나(docs/deploy.md 운영 콘솔 절) · noindex.
 - 권한: 운영자 id 는 서버 세션에서만 정한다(백엔드 원칙 6). RPC 는 service role 만 쓰고, 처리한 사람은 운영자 user id 로 남긴다 — `p_actor` 를 받는 RPC 에는 `admin:<user id>`(지금 스크립트는 `script`).
 - 판정 · 계산은 화면에서 다시 하지 않는다(백엔드 원칙 1) — 금액 · 상태 · 버튼 표시 조건은 아래 RPC 응답 필드를 그대로 쓴다. 크리에이터 콘솔과 같은 판정은 같은 함수를 부른다.
 - 셀러리 코드는 복사만(결정 11) — 셀러리 어드민(`apps/admin`)의 패턴을 참고하되 import 하지 않는다. MYR 앱끼리 화면 컴포넌트는 복사하거나 `@sellery/myr-core` 로 옮긴다.

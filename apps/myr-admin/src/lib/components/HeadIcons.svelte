@@ -2,7 +2,6 @@
 	import { page } from '$app/state';
 	import { isActive } from '$lib/menus';
 	import { server } from '$lib/mock/server.svelte';
-	import { app } from '$lib/state.svelte';
 	import Icon from './Icon.svelte';
 
 	/** 머리 오른쪽 아이콘 두 개 — 파트너팀 톡(메뉴가 아니라 버튼 · 답할 차례 수) · 내 계정(로그아웃만 — 운영 콘솔은 아이디 하나로 로그인해 이름을 보이지 않는다 · 2026-12-01).
@@ -25,7 +24,10 @@
 		{#if acctOpen}
 			<button type="button" class="fixed inset-0 z-[9] cursor-default" aria-label="계정 메뉴 닫기" onclick={() => (acctOpen = false)}></button>
 			<div role="menu" class="animate-menu absolute top-[calc(100%+8px)] right-0 z-10 w-[160px] rounded-2xl border border-white/12 bg-panel-2 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.5)]">
-				<button type="button" role="menuitem" onclick={() => { acctOpen = false; app.showToast('로그아웃은 기능 단계에서 붙어요'); }} class="flex h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[14px] font-bold text-white/70 hover:bg-white/6 hover:text-fg"><Icon id="logout" size={18} sw={2.2} />로그아웃</button>
+				<!-- 로그아웃은 폼 POST(/auth/signout) — GET 링크로는 로그아웃되지 않게. data-sveltekit-reload: 목 상태를 버리고 로그인 화면을 서버에서 새로 받는다 -->
+				<form method="POST" action="/auth/signout" data-sveltekit-reload>
+					<button type="submit" role="menuitem" class="flex h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[14px] font-bold text-white/70 hover:bg-white/6 hover:text-fg"><Icon id="logout" size={18} sw={2.2} />로그아웃</button>
+				</form>
 			</div>
 		{/if}
 	</div>

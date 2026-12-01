@@ -86,6 +86,16 @@
 - **비밀번호 재설정 메일(2026-11-05)**: Supabase 기본 메일(프로젝트 공용 템플릿 = "셀러리 비밀번호 재설정" · 보낸 사람 Sellery)이 아니라 콘솔 서버가 **MYR 디자인으로 Resend 발송**(`@sellery/myr-core/server/password-reset` — admin `generateLink(recovery)` 로 토큰만 받고 Supabase 는 메일을 안 보냄 · **크리에이터 계정에만** — 아니면 화면에 "MYR 크리에이터로 가입된 이메일이 아니에요"(2026-11-05 대표 결정 · 계정 유무가 드러나는 대신 레이트리밋) · 이메일당 10분 3회 · IP 30분 10회). 링크 `/auth/confirm?token_hash=…&type=recovery` → `/password/new` · 만료는 Supabase Email OTP Expiration(기본 1시간). **Supabase 기본 메일로 대체하지 않는다** — `RESEND_API_KEY` · `SUPABASE_SERVICE_ROLE_KEY` 가 없으면 보내지 않고 서버 로그만. Supabase Auth 템플릿 3종도 2026-11-05 MYR 문구로 교체(docs/emails/README.md — 대시보드에 붙여넣기 · Sender name `MYR`).
 - **크리에이터 초대(2026-11-04 · 0070 · docs/myr.md §4.2.1 10번)**: 가입은 초대 링크로만. 발급은 `MYR_INFLUENCER_URL=<콘솔 주소> node packages/db/scripts/myr-invites.mjs send <email> [--by 이름]`(초대 메일 + 링크 출력 · 링크는 그 콘솔 주소로 만들어진다) · `list [--state requested]` · `revoke <email>`. 스크립트는 콘솔의 운영 API `/api/ops/invites` 를 `CRON_SECRET` 으로 부른다 — **Vercel `myr-influencer` 에 `CRON_SECRET`(루트 `.env.local` 의 `CRON_SECRET` 과 같은 값 — 2026-11-04 Preview 배포로 확인 · 샵 myr-shop 의 값과는 다르다 · 없으면 503 NOT_CONFIGURED) · 초대 메일은 `RESEND_API_KEY` · `MAIL_FROM`(없으면 메일 없이 링크만)**. 이미 크리에이터인 이메일(시드 4명 등)은 초대가 아니라 `myr-creators.mjs account`. `@myr.test` 는 메일이 안 나간다(링크만). 화면 확인은 Preview 배포의 `/invite/preview` · `/invite/preview-used` · `/invite/preview-expired`(저장 안 함 · Production 에서는 안 열린다). `MAIL_FROM` 은 비워 두면 `MYR <noreply@sellery.life>`(Resend 에 Verified 된 sellery.life — myr-shop 도 비어 있음).
 
+**운영 콘솔 `myr-admin`(apps/myr-admin · 2026-12-01 프로젝트 · 로그인 — 화면은 아직 목 데이터 · docs/myr-admin-plan.md)**
+
+- **Vercel**: 2026-12-01 대시보드에서 생성(Import `weglow-dev/sellery` → Root `apps/myr-admin`) · SvelteKit · **Node 22.x**(새 프로젝트 기본값이 26.x 라 바꿨다 · `svelte.config.js` 가 `nodejs22.x`) · "Include source files outside of the Root Directory" ON · Production Branch `main` · 함수 리전 `icn1`(`vercel.json` `regions`) · `vercel.json` 이 모든 응답에 `X-Robots-Tag: noindex, nofollow` + `app.html` noindex 메타 · `static/robots.txt` 는 수집 허용(크리에이터 콘솔과 같은 이유). 공개 주소 `https://myr-admin.vercel.app`(도메인 결정 전 · base `''`).
+- **환경변수**(2026-12-01 대표가 넣음 · `myr-influencer` 와 같은 값): `PUBLIC_SUPABASE_URL` · `PUBLIC_SUPABASE_ANON_KEY`(Config · Production + Preview — `PUBLIC_` 이름을 Secret 으로 넣으면 대시보드가 "Change to Config" 를 띄운다 · 공개값이라 Config 가 맞다 · **없으면 빌드 실패**) · `SUPABASE_SERVICE_ROLE_KEY`(Secret · Production + Preview) · `PUBLIC_MYR_SHOP_URL`(Config · 메일 · 공구 링크가 가리킬 샵 주소) · `RESEND_API_KEY`(Secret · **Production 만**) · `TOSS_PAYOUT_SECRET_KEY` · `TOSS_PAYOUT_SECURITY_KEY`(Secret · 크리에이터 정산 정보 승인 때 토스 반영 — 그 화면부터 쓴다). `TOSS_SECRET_KEY`(결제 키)는 넣지 않는다(환불 실행 위치 — docs/myr-admin-plan.md 열린 결정 10). `CRON_SECRET` 은 없다(콘솔은 운영자 세션으로 RPC 를 부른다).
+- **로그인**: 이메일 + 비밀번호(`/login` · 가입 · 비밀번호 찾기 없음) · 게이트 `profiles.role='admin'`(`app_role()` 을 세션 클라이언트로 · `lib/server/operator.ts` `requireOperator`) — 셀러리 관리자와 같은 Supabase · 같은 판정이라 **`role='admin'` 계정은 셀러리 `/admin` 과 MYR 운영 콘솔에 둘 다 들어간다**(docs/myr.md 결정 9). 로그인은 됐지만 admin 이 아니면 바로 로그아웃하고 "운영 계정이 아니에요".
+- **계정**: **`myradmin@weglow.biz` 하나로 운영**(2026-12-01 대표 결정 · 운영 DB · 로컬 DB 둘 다 같은 이메일/비밀번호 · 비밀번호는 문서에 쓰지 않는다 — 대표 보관). 운영 DB 는 2026-12-01 §5.6 절차로 만들었다. 로컬은 `node --env-file=.env.local packages/db/scripts/dev-admin.mjs --email myradmin@weglow.biz --password <비밀번호>`(멱등 · `supabase db reset` 뒤 같은 한 줄). 계정이 하나라 처리 기록(`admin:<user id>`)은 모두 같은 사람으로 남는다.
+- **Supabase Redirect URLs**: 지금은 필요 없다(메일 링크가 없다). 운영자 비밀번호 재설정을 붙이면 `https://myr-admin.vercel.app/**` · `http://localhost:5180/**`.
+- **로컬**: `npm run dev:myr-admin`(5180 · 로컬 DB) — dev 서버는 다른 출처 폼 POST 를 막지 않는다(프로덕션 빌드는 403).
+- **배포 후 확인**: 비로그인으로 `https://myr-admin.vercel.app/payouts` → `/login?next=%2Fpayouts` 302 · `myradmin@weglow.biz` 로그인 → `/payouts` · 크리에이터 계정으로 로그인 → "운영 계정이 아니에요"(세션 안 남음) · 내 계정 → 로그아웃 → `/login`.
+
 CLI 로 만들 때 `vercel link` 가 `apps/<앱>/.gitignore`(`.vercel` `.env*`) 와 `.env.local` 을 만들어 두는데, 루트 `.gitignore` 가 이미 둘 다 덮으므로 지운다. 프로젝트 안의 `.vercel/project.json` 은 커밋하지 않는다.
 
 Preview 주소는 `sellery-<앱>-git-<branch>-weglow-team.vercel.app`(앱별 자기 base). shop Preview 의 리라이트는 **프로덕션** 콘솔·데모를 가리킨다(결정 H). 정적 자산(`/assets/*`)은 shop 만 응답하므로 다른 앱 Preview 에서는 이미지 대신 이모지 폴백. Preview 의 결제 테스트는 브랜치 고정 도메인(`sellery-shop-git-<branch>-weglow-team.vercel.app`)을 쓰면 Supabase Redirect URL(와일드카드) · 토스 웹훅 URL 을 매번 바꾸지 않아도 된다.
@@ -307,6 +317,7 @@ JSON 이라 주석을 못 넣으므로 각 줄의 뜻은 여기에 둔다. 규�
 | 계정 | 용도 | 비밀번호 | 생성 |
 |---|---|---|---|
 | `official@weglow.biz` | 공용 1개(운영 결정 2026-09-21). `/admin` 콘솔 | 팀 금고 보관 — 이 문서·코드·PR 에 쓰지 않는다 | ✅ 2026-09-21 |
+| `myradmin@weglow.biz` | MYR 운영 콘솔 `myr-admin`(2026-12-01 대표 결정 · 이 계정 하나로 운영 · 같은 판정이라 셀러리 `/admin` 에도 들어간다) | 대표 보관 — 쓰지 않는다 · 로컬 DB 도 같은 값(`dev-admin.mjs`) | ✅ 2026-12-01 |
 
 **생성 절차**(루트에서 · 실 운영 DB 작업이다 · 멱등하지 않으니 중복 생성 주의)
 
