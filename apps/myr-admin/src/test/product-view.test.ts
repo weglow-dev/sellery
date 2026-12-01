@@ -4,7 +4,7 @@ import { kstStamp, listView, manageView, revisionView, reviewView, sectionItems,
 
 const con = (x: Partial<AdminProductConsole> = {}): AdminProductConsole => ({
 	tabs: ['live'], counted: ['live'], kind: 'etc', waiting: false, wait_since: null, wait_days: null, since: '2026-12-01T01:00:00Z', since_days: 3, rev_open: false, sold_out_live: false,
-	can: { pause: true, resume: false, stock: true, end: true }, stock_locked: false, was_approved: true, has_ledger: false, show_ledger: true, ...x
+	can: { review: false, pause: true, resume: false, stock: true, end: true }, stock_locked: false, was_approved: true, has_ledger: false, show_ledger: true, ...x
 });
 const row = (x: Partial<AdminProductRow> = {}): AdminProductRow => ({
 	id: '11111111-1111-4111-8111-111111111111', code: 'm101', name: '포도 젤리', status: 'listed', category: 'inner', unit: '14포', price: 32000, tile: 'linear-gradient(1deg,#a,#b)', icon: 'jelly',
@@ -56,7 +56,7 @@ describe('목록 — 칩 · 처리 시점 · 재고 · 링크는 서버 값으�
 describe('상품 관리 — 버튼 · 원장 · 이벗 · 보낸 의견', () => {
 	it('버튼 · 재고 잠금은 서버 console 그대로', () => {
 		const v = manageView(detail(row({ ebut_goods_code: 'EB-1', console: con({ stock_locked: true }) })));
-		expect(v.can).toEqual({ pause: true, resume: false, stock: true, end: true });
+		expect(v.can).toEqual({ review: false, pause: true, resume: false, stock: true, end: true });
 		expect(v.stockLock).toBe('이벗 상품코드가 등록돼 있어서 재고는 이벗에서 가져와요');
 		expect(v.ebut?.code).toBe('EB-1');
 		expect(v.backTab).toBe('live');
@@ -70,7 +70,7 @@ describe('상품 관리 — 버튼 · 원장 · 이벗 · 보낸 의견', () => 
 		expect(v.ledger?.barText).toBe('50% 상계');
 	});
 	it('심사 전 상품은 이벗 줄 없음 · 반려는 보낸 의견(섹션 의견이 없으면 사유를 전체로)', () => {
-		const v = manageView(detail(row({ status: 'rejected', reject_reason: '표현 보완', console: con({ was_approved: false, show_ledger: false, can: { pause: false, resume: false, stock: false, end: false } }) })));
+		const v = manageView(detail(row({ status: 'rejected', reject_reason: '표현 보완', console: con({ was_approved: false, show_ledger: false, can: { review: false, pause: false, resume: false, stock: false, end: false } }) })));
 		expect(v.ebut).toBeNull();
 		expect(v.sent).toEqual([{ h: '전체', t: '표현 보완' }]);
 		expect(v.sideNote).toBe('크리에이터가 고쳐서 다시 요청하면 신규 심사에 올라와요');
@@ -138,7 +138,7 @@ describe('판정은 서버 값으로 — 화면이 상태로 다시 정하지 �
 		expect(live.info.find((x) => x.k === '재고')).toEqual({ k: '재고', v: '품절 · 0개', red: true });
 	});
 	it('이벗 줄은 was_approved(판매 종료도 읽기 전용으로)', () => {
-		const ended = manageView(detail(row({ status: 'ended', console: con({ was_approved: true, can: { pause: false, resume: false, stock: false, end: false } }) })));
+		const ended = manageView(detail(row({ status: 'ended', console: con({ was_approved: true, can: { review: false, pause: false, resume: false, stock: false, end: false } }) })));
 		expect(ended.ebut?.canEdit).toBe(false);
 	});
 	it('보낸 의견은 상태와 관계없이 서버 반려 의견 · 사유를 그대로(비었으면 없음)', () => {

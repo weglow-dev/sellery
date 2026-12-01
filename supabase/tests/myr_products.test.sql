@@ -10,8 +10,8 @@ select table_privs_are('public', 'myr_products', 'anon', '{}'::text[], 'anon 은
 select table_privs_are('public', 'myr_products', 'authenticated', '{}'::text[], 'authenticated 도 직접 권한 없음');
 select function_privs_are('public', 'myr_home_products', '{}'::text[], 'anon', '{EXECUTE}'::text[], 'anon 이 myr_home_products 실행 가능');
 select function_privs_are('public', 'myr_product_card', '{text}'::text[], 'anon', '{EXECUTE}'::text[], 'anon 이 myr_product_card 실행 가능');
-select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb}'::text[], 'anon', '{}'::text[], 'anon 은 검수 RPC 실행 불가');
-select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 검수 RPC 실행 불가');
+select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb,integer,text,integer}'::text[], 'anon', '{}'::text[], 'anon 은 검수 RPC 실행 불가');
+select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb,integer,text,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 검수 RPC 실행 불가');
 
 -- ---------- 픽스처 (롤백됨) ----------
 insert into public.sellers (id, name, handle, platform, active)
@@ -66,8 +66,8 @@ select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b03', 'bogus', null) ->> 'code', 'BAD_DECISION', '모르는 decision 은 거부');
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b03', 'reject', '문구 수정 필요') ->> 'status', 'rejected', 'reject + 사유 → rejected');
 select is((select reject_reason from public.myr_products where code = 'pgtap-pending'), '문구 수정 필요', '사유가 저장된다');
-select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b03', 'approve', null) ->> 'status', 'listed', 'rejected → approve → listed');
-select is((select reject_reason from public.myr_products where code = 'pgtap-pending'), null, 'approve 가 사유를 지운다');
+select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b03', 'approve', null, null, null, 10) ->> 'code', 'WRONG_STATUS', '반려된 상품은 바로 승인하지 못한다(0130 — 크리에이터가 고쳐 다시 요청)');
+select is((select reject_reason from public.myr_products where code = 'pgtap-pending'), '문구 수정 필요', '거절되면 사유 그대로');
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000000b06', 'approve', null) ->> 'code', 'NOT_FOUND', '삭제된 상품은 NOT_FOUND');
 
 select * from finish();

@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 	import PanelBtn from './PanelBtn.svelte';
 
-	/** 심사 모바일(시안 "MYR Admin" · 2026-11-25) — PC 의견 패널(ReviewPanel)의 모바일판. 값 · 판정은 같은 목 서버를 쓴다.
+	/** 심사 모바일(시안 "MYR Admin" · 2026-11-25) — PC 의견 패널(ReviewPanel)의 모바일판. 의견은 같은 화면 상태(products.ops)를 쓰고, 처리는 부모가 넘긴 서버 호출(onreject · onapprove)이다.
 	 *  미리보기 아래 의견 목록 카드(두 줄 미리보기 · 삭제 · [+ 전체 의견]) · 화면 아래 고정 [반려] · [승인] 막대 · 의견 시트(섹션 · 300자 · 자주 쓰는 의견 · [삭제] · [완료]).
 	 *  [의견 달기] · 목록 줄을 누르면 시트가 열린다(openSheet). [완료]인데 비어 있으면 그 의견을 지운다 */
 	let {
@@ -24,8 +24,9 @@
 		approveNote?: string;
 		freeFoot?: string;
 		rejectNote: string;
-		onreject: () => { ok: boolean; msg: string };
-		onapprove: () => { ok: boolean; msg: string } | void;
+		/** 서버 처리(Promise) — 끝날 때까지 버튼을 잠근다 · 거절이면 msg 를 버튼 위에 */
+		onreject: () => Promise<{ ok: boolean; msg: string }>;
+		onapprove: () => Promise<{ ok: boolean; msg: string } | void>;
 	} = $props();
 
 	/** 화면 등장 애니메이션(transform)이 걸린 칸 안에서는 fixed 가 화면 기준이 아니라서 — 막대 · 시트는 body 로 옮겨 그린다 */
@@ -40,6 +41,8 @@
 	let open = $state(false);
 	let armed = $state<'reject' | 'approve' | null>(null);
 	let err = $state('');
+	/** 서버 처리 중 — 버튼 잠금 */
+	let busy = $state(false);
 	let ta = $state<HTMLTextAreaElement>();
 	$effect(() => {
 		void o.list.length;
@@ -69,19 +72,23 @@
 		const e = products.quickAdd(id, text);
 		if (e) app.showToast(e, 'error');
 	};
-	function reject() {
+	async function reject() {
 		if (armed !== 'reject') {
 			if (!o.valid) return (err = '의견을 1개 이상 적어 주세요');
 			err = '';
 			return (armed = 'reject');
 		}
-		const r = onreject();
+		if (busy) return;
+		busy = true;
+		const r = await onreject().finally(() => (busy = false));
 		armed = null;
 		if (!r.ok) err = r.msg;
 	}
-	function approve() {
+	async function approve() {
 		if (approveSure && armed !== 'approve') return ((err = ''), (armed = 'approve'));
-		const r = onapprove();
+		if (busy) return;
+		busy = true;
+		const r = await onapprove().finally(() => (busy = false));
 		armed = null;
 		if (r && !r.ok) err = r.msg;
 	}
@@ -121,13 +128,13 @@
 		<div class="flex gap-2">
 			{#if armed === 'reject'}
 				<PanelBtn onclick={() => (armed = null)}>취소</PanelBtn>
-				<PanelBtn tone="solidRed" onclick={reject}>정말 반려하기</PanelBtn>
+				<PanelBtn tone="solidRed" disabled={busy} onclick={reject}>정말 반려하기</PanelBtn>
 			{:else if armed === 'approve'}
 				<PanelBtn onclick={() => (armed = null)}>취소</PanelBtn>
-				<PanelBtn tone="primary" onclick={approve}>{approveSure}</PanelBtn>
+				<PanelBtn tone="primary" disabled={busy} onclick={approve}>{approveSure}</PanelBtn>
 			{:else}
-				<PanelBtn tone="danger" onclick={reject}>반려</PanelBtn>
-				<PanelBtn tone="primary" disabled={o.locked} onclick={approve}>{approveLabel}</PanelBtn>
+				<PanelBtn tone="danger" disabled={busy} onclick={reject}>반려</PanelBtn>
+				<PanelBtn tone="primary" disabled={o.locked || busy} onclick={approve}>{approveLabel}</PanelBtn>
 			{/if}
 		</div>
 		{#if armed === 'reject'}<p class="text-[12.5px] leading-[1.45] font-semibold text-danger-fg">{rejectNote}</p>{/if}

@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { products } from '$lib/mock/products.svelte';
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
+	import { readActionResponse, toReviewItems } from '$lib/product-actions';
 	import { revisionView } from '$lib/product-view';
+	import { app } from '$lib/state.svelte';
 	import PreviewBox from '$lib/components/PreviewBox.svelte';
 	import PreviewCard from '$lib/components/PreviewCard.svelte';
 	import PreviewSec from '$lib/components/PreviewSec.svelte';
@@ -15,12 +18,25 @@
 	/** 수정 심사(판매 중 상품의 수정본) — docs/myr-admin-screens.md §4-3 (시안 "MYR Admin PC" 상품 · 2026-11-25).
 	 *  검수 정보 줄 · 샵 상세 미리보기(바뀐 섹션만 [지금 샵 / 수정본]을 위아래로 · 바뀐 줄은 주황 배경 · 안 바뀐 섹션은 "바뀐 내용 없음" 한 줄)
 	 *  · 오른쪽 의견 패널([반려] · [반영 승인] — 둘 다 한 번 더 확인 · 의견이 있으면 반영 승인 잠김). 그사이 상품 상태가 바뀌면 서버가 거절한다
-	 *  읽기는 실데이터(0129 myr_app_admin_product 의 열린 수정본 fields · 바뀐 섹션은 공용 changedPayloadSections) · 반려 · 반영 승인은 다음 단계 */
+	 *  읽기는 실데이터(0129 myr_app_admin_product 의 열린 수정본 fields · 바뀐 섹션은 공용 changedPayloadSections) · 반려 · 반영 승인은 서버(/api/products/[id]/revision · myr_app_admin_review_revision) */
 	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
 	const opSecs = $derived(products.opsOf(id).list.map((o) => o.sec));
 	const r = $derived(data.detail ? revisionView(data.detail, opSecs) : null);
-	const notYet = () => ({ ok: false, msg: '심사 처리는 다음 단계에서 연결돼요' });
+	/** 반영 승인 · 반려 — 거절(그사이 정리된 수정본 · 바뀐 상품 상태)은 서버 문구 */
+	async function decide(decision: 'approve' | 'reject') {
+		const res = await fetch(`/api/products/${id}/revision`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ decision, items: decision === 'reject' ? toReviewItems(products.opsOf(id).list) : [] })
+		}).catch(() => null);
+		const r = res ? await readActionResponse(res) : { ok: false as const, msg: '네트워크 오류예요 · 잠시 후 다시 시도해 주세요' };
+		if (!r.ok) return r;
+		products.clearOps(id);
+		app.showToast(decision === 'approve' ? '수정본을 샵에 반영했어요' : '수정본을 반려했어요 · 샵은 지금 내용 그대로예요');
+		goto('/products?tab=review');
+		return { ok: true, msg: '' };
+	}
 	let panel = $state<ReturnType<typeof ReviewPanel>>();
 	let mobile = $state<ReturnType<typeof ReviewMobile>>();
 
@@ -32,8 +48,8 @@
 		approveNote: '샵 상세에 바로 반영돼요',
 		freeFoot: '반영해도 판매 상태 · 재고 · 옵션은 그대로예요',
 		rejectNote: `의견 ${products.opsOf(id).valid}개가 크리에이터에게 전달돼요`,
-		onreject: notYet,
-		onapprove: notYet
+		onreject: () => decide('reject'),
+		onapprove: () => decide('approve')
 	});
 	const addOp = (k: SecNo) => {
 		products.addOp(id, k);

@@ -18,14 +18,14 @@
 | 우선 | 화면(screens.md) | 지금 대신하는 것 | 이유 |
 |---|---|---|---|
 | **1** | 로그인 · 홈(§2 · §3) | — | 게이트 |
-| **1** | 상품 검수(§4) | `myr-products.mjs review` · `revisions` · `review-revision` · 재고는 SQL | 크리에이터가 심사 요청을 시작하면 매일 쓴다 · 반려 의견을 터미널로 쓰기 어렵다 |
+| **1** | 상품 검수(§4) | **콘솔(2026-12-01 · 0129 읽기 · 0130 쓰기)** — 스크립트 `review` · `revisions` · `review-revision` 은 지웠다 · 원장 없는 상품 제조금액 입력은 아직 | 크리에이터가 심사 요청을 시작하면 매일 쓴다 · 반려 의견을 터미널로 쓰기 어렵다 |
 | **1** | 크리에이터 초대(§5-1) | **보내기는 콘솔(2026-12-01)** · 목록 · 취소는 아직 `myr-invites.mjs list` · `revoke` | 가입이 초대로만 된다(결정 14) |
 | 2 | 주문 · 송장 · 배송 완료 예외(§6) | `myr-ops.mjs orders` · `ship` · `ship-csv` · `undelivered` · `deliver` · 샵 `/api/ops/ship` · `/api/ops/deliver` | 이벗 자동 연동 전까지 발송 처리 · 배송 완료가 찍혀야 정산된다 |
 | 2 | 문의(§7-1) | 없음(크리에이터만 답변) | 크리에이터 미응답 대비 |
 | 2 | 파트너팀 톡(§7-2) | `myr-talk.mjs list [--waiting]` · `show` · `reply` | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
 | 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | `myr-creators.mjs list` · `account` · `settle-info` · `settle-verify` · `settle-reject` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
 | 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` | 회수 확인이 있어야 환불이 나간다 |
-| 2 | 판매 상태(§4-4) | `myr-products.mjs review <code> pause\|approve\|end` | 판매 상태는 운영만 바꾼다 |
+| 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
 | 2 | 제조 원장(§10-1) | `myr-settle.mjs pending` · `mfg` · `mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held` | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
 | 2 | 지급(§11) | 자동 이체(0127 · 샵 크론) · `myr-settle.mjs retry` · `paid`(예외) · `unpaid` · `hold` · `release` | 평소 지급은 자동 이체라 운영 할 일이 없다 — 운영 조치 필요 · 결과 확인 필요 같은 예외만 토스 대시보드에서 확인하고 `retry`(다시 보내기) · `paid`(예외 기록)로 마무리 · 보류 · 해제 · 계좌 원문은 다루지 않는다(0127) |
 | 2 | 세금계산서 수취 확인(§12) | `myr-settle.mjs invoices` · `invoice-ok` · `invoice-return` | 확인해야 지급 가능이 된다(0104) · 터미널에 사업자등록번호 원문이 보인다 |
@@ -68,7 +68,15 @@
 | ~~반려 · 승인 알림 메일~~ — 결정(2026-11-13): 메일 없음 · 크리에이터 콘솔 "심사 결과"에서만 | — |
 | ~~운영 판매 종료~~ — 0082 `end` | 판매 종료는 운영만 |
 
-- 없어지는 것: `myr-products.mjs` 의 `review` · `revisions` · `review-revision` · `list`(`import` · `creators` 는 시드용으로 남길지 그때).
+- 없어지는 것: `myr-products.mjs` 의 `review` · `revisions` · `review-revision`(0130 에서 지움) · `list`(`import` · `creators` 는 시드용으로 남길지 그때).
+- **쓰기 완료(2026-12-01 · 0130)** — 승인 · 반려(섹션 의견) · 일시중지 · 다시 판매 · 판매 종료 · 수정본 반영 승인/반려 · 재고 수정이 콘솔 버튼에서 서버로.
+    - 버튼 표시(콘솔 `console.can`)와 RPC 허용이 같은 함수 `myr_admin_product_can`(review · pause · resume · stock · end) — 그전 승인 RPC 는 상태를 보지 않아 반려된 상품을 바로 승인하거나 판매 중 상품을 반려할 수 있었다(지금은 `WRONG_STATUS`). 다시 판매는 `approve` 대신 `resume`.
+    - 승인 `myr_app_admin_review_product(…, p_stock, p_ebut_code, p_mfg_amount)` — 이벗 상품코드를 주면 처음 재고 생략 · 비우면 처음 재고 필수(`STOCK_REQUIRED`) · 재고 한도 `myr_product_stock_max`(99,999 · 거절 `BAD_STOCK` + `max`) · 이벗 코드 형식 `myr_ebut_code_ok`(`BAD_EBUT_CODE`) · 제조금액 필수(`MFG_REQUIRED` — 원장 없이 판매 중이 되면 정산 보류) · 원장 1차를 같은 트랜잭션에서 `myr_mfg_add`(거절이면 승인도 안 됨 · `BAD_AMOUNT`). `p_reviewer` = 세션 운영자 id.
+    - ⚠ 이벗 재고 연동 전이라 **이벗 상품코드만으로 승인한 상품은 재고 0 → 샵에서 품절**이고 재고 수정도 잠긴다(`myr_product_stock_locked`). 연동 전에는 처음 재고로 승인하는 게 안전하다(승인 창 안내 문구). 잘못 넣었으면 상품 관리 [이벗 상품코드]에서 비우고 저장하면 지워지고 [재고 수정]이 다시 열린다.
+    - 재고 수정 `myr_app_admin_set_stock(id, n)` — 남은 재고를 n 으로(입고 수 = 판매 수량 + n · `myr_product_stock_for_left` · 승인 처음 재고도 같은 함수) · 이벗 코드가 있으면 `STOCK_LOCKED`.
+    - 화면 · API: `/api/products/[id]/review` · `/revision` · `/stock` · `/ebut`(운영자 세션 · `apiOperator`) · 입력 형식 · 거절 문구는 `apps/myr-admin/src/lib/product-actions.ts`(순수 · vitest).
+    - 이벗 상품코드 입력 · 수정 · 지우기 `myr_app_admin_set_ebut_code(id, code)` — 판매 중 · 일시중지(재고 수정과 같은 `can.stock`) · 비우면 지움 → 재고 수정 잠금 풀림 · 거절 `BAD_EBUT_CODE` · `NO_CHANGE`.
+    - 아직: 원장 없는 상품 [제조금액 입력](§10-1) · 처리 이력(운영 처리 기록 표).
 - **읽기 완료(2026-12-01 · 0129)** — 목록 · 상품 관리 · 신규 심사 · 수정 심사가 실데이터. 쓰기(승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 재고 · 이벗 코드 · 제조금액 입력)는 다음 단계라 버튼은 "다음 단계에서 연결돼요" 안내만.
     - RPC: `myr_app_admin_products(tab)` · `myr_app_admin_product(id)` · `myr_app_admin_product_counts()`(홈 · 메뉴 배지 — 콘솔 레이아웃이 읽어 목 숫자 대신) — 주소는 상품 id(`/products/<uuid>`).
     - 판정은 `myr_admin_product_console`(탭 · 탭 숫자 · 줄 종류 · 기다린 날 · 버튼 · 재고 잠금 · 원장 칸) · `myr_days_since`(지난 날 수) · `myr_product_was_approved`(승인된 적 있는 상품 — 원장 필요 · 재고 표시 · `myr_mfg_pending` 도 이것으로) — 화면 글자는 `apps/myr-admin/src/lib/product-view.ts`. 갚은 비율은 기존 `myr_mfg_repaid_pct`.
@@ -227,7 +235,7 @@
 
 1. **디자인 시안** — Claude Design 요청서는 docs/myr-admin-screens.md(시안에서 열어 둘 것은 그 문서 §13).
 2. **자주 쓰는 반려 의견 문구** — 운영팀 표준 문구(표시 · 광고 기준). 설정 화면 또는 코드 상수.
-3. **재고 입력 위치** — 승인 RPC 에 묶을지, 따로 둘지(나중에 이벗 재고 연동).
+3. ~~**재고 입력 위치**~~ — 결정(2026-12-01 · 0130): 처음 재고 · 제조금액은 승인 RPC 에 묶고, 이후 재고는 [재고 수정](`myr_app_admin_set_stock`).
 4. ~~운영자 강제 판매 종료~~ — 결정(2026-11-09 · 0082): 판매 종료는 운영만.
 5. ~~심사 결과 알림~~ — 결정(2026-11-13): 메일 없음 · 크리에이터 콘솔에서만.
 6. **수정본 이력 보관** — 반영 · 반려된 수정본을 언제까지 둘지.
@@ -241,8 +249,8 @@
 14. **지급 완료 취소 권한** — 아무 운영자나 · 기록한 사람 · 관리자만. 잘못 보낸 송금의 회수 절차.
 15. **지급 지연 기준** — 지급일에서 며칠 지나면 홈 경고 · 오래된 보류(예: 사업자 정보 3개월 미입력) 안내.
 16. **이벗 상품코드 두 개(2026-11-25 이벗 확인)** — 이벗 주문 등록은 **우리 상품코드**(`myr_products.code`)를 그대로 받고, **재고 조회는 이벗 쪽 상품코드**가 필요하다.
-    - 지금 0077 발주 함수는 `ebut_goods_code` 가 있으면 그 값을 주문 등록에 보낸다(`coalesce(ebut_goods_code, code)`) — 이 칸에 재고용 이벗 코드를 넣으면 주문 등록이 실패할 수 있다. **주문 등록은 항상 `code` · `ebut_goods_code` 는 재고 조회 전용**으로 바꾸는 마이그레이션이 필요하다(백엔드 · 결정 필요).
-    - 운영 입력: 승인 창에서 이벗 상품코드(선택)를 넣으면 처음 재고 없이 승인 — 재고는 이벗에서 · 비우면 재고를 임의로 직접 넣고, 상품 관리 상세페이지 "이벗 상품코드" 줄에서 등록하면 이벗 연동 재고로 바뀐다(UI 2026-11-25 · screens §4-2 · §4-4). 서버: 지금 승인 함수 · `myr-products.mjs review` 는 재고를 꼭 받는다 — 이벗 코드 또는 재고 중 하나를 받게 바꾼다.
+    - 지금 0077 발주 함수는 `ebut_goods_code` 가 있으면 그 값을 주문 등록에 보낸다(`coalesce(ebut_goods_code, code)`) — 이 칸에 재고용 이벗 코드를 넣으면 주문 등록이 실패할 수 있다. **주문 등록은 항상 `code` · `ebut_goods_code` 는 재고 조회 전용** — **0130 에서 바꿨다**(`myr_app_admin_prepare_candidates` goods_code = code).
+    - 운영 입력: 승인 창에서 이벗 상품코드(선택)를 넣으면 처음 재고 없이 승인 — 재고는 이벗에서 · 비우면 재고를 임의로 직접 넣고, 상품 관리 상세페이지 "이벗 상품코드" 줄에서 등록하면 이벗 연동 재고로 바뀐다(UI 2026-11-25 · screens §4-2 · §4-4). 서버: **0130 에서 승인 RPC 가 이벗 코드 또는 처음 재고 중 하나를 받는다**(이벗 재고 연동 전에는 이벗 코드만으로 승인하면 품절로 보인다).
     - 상품코드는 샵 주소(`/p/<code>`)이자 이벗 주문 코드라 **승인 뒤에는 바꾸지 못하게** 한다.
     - 이벗 발주 실패 원인 판정 · 기록(§4) — 콘솔은 실패한 주문의 줄마다 상품코드를 보여 주고 이벗 관리자에서 그 코드로 찾게 한다. 홈 처리할 일 칩 "이벗 발주 실패"(빨강 → 결제 완료 탭) · 주문 목록 줄 빨간 칩 · 상세 머리 칩과 안내 · 주문 메뉴 배지(실패 수)가 같은 실패 판정 하나를 쓴다(시안 2026-11-26 — "이벗 발주 실패" 탭은 없앰)(UI 2026-11-26 · screens §3 · §6-1).
     - 운영 송장 입력: 송장은 평소 18시 이벗 수집으로 들어오고, 주문 상세(전체 화면 · 시안 2026-11-26) [송장 입력]은 운영이 직접 등록하는 예외 경로다(창 버튼 [송장 저장] · 처리 이력 "송장 입력" · screens §6-2). 서버는 지금 운송장 함수(0069 재정의 · 0077)를 그대로 쓴다.

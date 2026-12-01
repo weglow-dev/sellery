@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { products } from '$lib/mock/products.svelte';
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
+	import { won } from '$lib/format';
+	import { approveFormError, readActionResponse, reviewDoneMessage, toReviewItems } from '$lib/product-actions';
 	import { manageView, reviewView } from '$lib/product-view';
 	import { app } from '$lib/state.svelte';
 	import { INPUT } from '$lib/ui';
@@ -26,16 +28,36 @@
 	 *  신규 심사: 검수 정보 줄 · 샵 상세 미리보기(01 기본 정보 · 구매 패널 → 02 레시피 노트 → 03~07 · 칸마다 [의견 달기]) · 오른쪽 의견 패널([반려] · [승인 → 처음 재고 · 제조금액]).
 	 *  상품 관리: 상품 정보 · 수정 심사 안내 · 제조금액 원장 · 보낸 의견 · 처리 이력 / 오른쪽 상태 · [재고 수정] · [일시중지]/[다시 판매] · [판매 종료].
 	 *  상품 심사는 PC 에서만(§3 모바일) — 모바일(시안 "MYR Admin")은 안내 · 검수 정보 표 · 미리보기만. 상품 관리 모바일은 상태 카드 대신 머리 한 줄(크리에이터 · 채널) · 버튼은 맨 아래 "관리" 칸.
-	 *  읽기는 실데이터(0129 myr_app_admin_product · 글자는 lib/product-view.ts) · 의견은 화면 상태(mock products.ops) · 승인 · 반려 · 일시중지 · 재고 · 원장 입력은 다음 단계(NOT_YET) */
+	 *  읽기는 실데이터(0129 myr_app_admin_product · 글자는 lib/product-view.ts) · 의견은 화면 상태(mock products.ops).
+	 *  승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 재고 수정은 서버(0130 · /api/products/[id]/review · stock — 상태 · 한도 · 원장 판정은 서버, 화면은 입력 형식만 lib/product-actions.ts).
+	 *  이벗 상품코드 입력 · 수정 · 지우기도 서버(/api/products/[id]/ebut). 제조금액 입력(원장 없는 상품)은 다음 단계(NOT_YET) */
 	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
 	const opSecs = $derived(products.opsOf(id).list.map((o) => o.sec));
 	const rv = $derived(data.detail ? reviewView(data.detail, opSecs) : null);
 	const v = $derived(rv || !data.detail ? null : manageView(data.detail));
 	const backHref = $derived(`/products?tab=${v?.backTab ?? 'review'}`);
-	/** 쓰기(승인 · 반려 · 일시중지 · 재고 · 이벗 코드 · 원장)는 다음 단계에서 RPC 로 연결한다 */
-	const NOT_YET = '심사 · 상품 관리 처리는 다음 단계에서 연결돼요';
-	const notYet = () => ({ ok: false, msg: NOT_YET });
+	/** 이벗 상품코드 입력 · 수정 · 제조금액 입력(원장 없는 상품)은 다음 단계 */
+	const NOT_YET = '제조금액 입력은 다음 단계에서 연결돼요';
+
+	/** 서버 처리 — 거절은 서버 문구(reviewMessage) */
+	async function post(path: 'review' | 'stock' | 'ebut', body: Record<string, unknown>) {
+		const res = await fetch(`/api/products/${id}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+		if (!res) return { ok: false as const, msg: '네트워크 오류예요 · 잠시 후 다시 시도해 주세요' };
+		return readActionResponse<ReviewDone>(res);
+	}
+	type ReviewDone = { stock_left?: number | null; before?: number; ebut_goods_code?: string | null; ledger?: { deposit_amount?: number } | null };
+	/** 일시중지 · 다시 판매 · 판매 종료 — 끝나면 상세를 다시 읽는다(버튼 · 칩은 서버 값) */
+	async function decide(decision: 'pause' | 'resume' | 'end') {
+		if (busy) return;
+		busy = true;
+		const r = await post('review', { decision }).finally(() => (busy = false));
+		armed = null;
+		if (!r.ok) return app.showToast(r.msg, 'error');
+		app.showToast(reviewDoneMessage(decision, r.data, won));
+		await invalidateAll();
+	}
+	let busy = $state(false);
 
 	let panel = $state<ReturnType<typeof ReviewPanel>>();
 	let mobile = $state<ReturnType<typeof ReviewMobile>>();
@@ -61,32 +83,62 @@
 		panel?.focusSel();
 		mobile?.openSheet();
 	};
-	/** 승인 · 재고 수정 · 이벗 코드 · 제조금액 입력 창 — 다음 단계(RPC 연결)에서 연다. 지금은 안내만(아래 창 마크업은 그때 다시 쓴다) */
-	const open = (_m: 'approve' | 'stock' | 'ledger' | 'ebut') => app.showToast(NOT_YET, 'error');
+	/** 승인 · 재고 수정 창을 연다(입력은 비운 채) · 이벗 코드 · 제조금액 입력 창은 다음 단계(아래 창 마크업은 그때 다시 쓴다) */
+	function open(m: 'approve' | 'stock' | 'ledger' | 'ebut') {
+		if (m === 'ledger') return app.showToast(NOT_YET, 'error');
+		stockIn = '';
+		amountIn = '';
+		// 이벗 코드 창은 지금 코드를 채워 연다(비우고 저장하면 지운다)
+		ebutIn = m === 'ebut' ? (v?.ebut?.code ?? '') : '';
+		modal = m;
+	}
 	function done(r: { ok: boolean; msg: string }, to?: string) {
 		if (!r.ok) return r.msg;
 		app.showToast(r.msg);
 		modal = null;
 		if (to) goto(to);
 	}
-	function end() {
-		app.showToast(NOT_YET, 'error');
-		armed = null;
+	/** 승인 — 이벗 상품코드를 비우면 처음 재고(입력 형식만 화면에서 · 재고 한도 · 형식 · 원장은 서버) */
+	async function approve() {
+		const e = approveFormError({ stock: stockIn, mfg: amountIn, ebut: ebutIn });
+		if (e) return e;
+		const r = await post('review', { decision: 'approve', stock: ebutBlank ? stockIn : null, ebut: ebutBlank ? null : ebutIn, mfg: amountIn });
+		if (!r.ok) return r.msg;
+		products.clearOps(id);
+		return done({ ok: true, msg: reviewDoneMessage('approve', r.data, won) }, '/products?tab=review');
 	}
-	function pause() {
-		app.showToast(NOT_YET, 'error');
-		armed = null;
+	async function saveStock() {
+		const r = await post('stock', { stock: stockIn });
+		if (!r.ok) return r.msg;
+		app.showToast(`재고를 ${(r.data.stock_left ?? 0).toLocaleString('ko-KR')}개로 바꿨어요`);
+		modal = null;
+		await invalidateAll();
 	}
-	/** 심사 버튼 · 의견 — PC 패널과 모바일(의견 목록 · 아래 막대 · 시트)이 같은 값을 쓴다 */
+	/** 이벗 상품코드 저장 · 지우기 — 형식 · 상태 · 바뀐 게 없는지는 서버. 끝나면 상세를 다시 읽는다(재고 잠금 · 칩은 서버 값) */
+	async function saveEbut() {
+		const r = await post('ebut', { code: ebutIn });
+		if (!r.ok) return r.msg;
+		app.showToast(r.data.ebut_goods_code ? `이벗 상품코드를 ${r.data.ebut_goods_code}(으)로 저장했어요` : '이벗 상품코드를 지웠어요 · 재고 수정이 다시 열렸어요');
+		modal = null;
+		await invalidateAll();
+	}
+	/** 심사 버튼 · 의견 — PC 패널과 모바일(의견 목록 · 아래 막대 · 시트)이 같은 값을 쓴다. [승인]은 창(처음 재고 · 이벗 코드 · 제조금액)을 연다 */
 	const reviewProps = $derived({
 		id,
 		approveLabel: '승인',
 		rejectNote: `의견 ${products.opsOf(id).valid}개가 크리에이터에게 전달돼요`,
-		onreject: notYet,
-		onapprove: notYet
+		onreject: async () => {
+			const r = await post('review', { decision: 'reject', items: toReviewItems(products.opsOf(id).list) });
+			if (!r.ok) return r;
+			products.clearOps(id);
+			app.showToast(reviewDoneMessage('reject', r.data, won));
+			goto('/products?tab=review');
+			return { ok: true, msg: '' };
+		},
+		onapprove: async () => open('approve')
 	});
-	const approveHints = $derived(products.approveHints(stockIn, amountIn, ebutIn));
-	const stockHint = $derived(products.stockHint(stockIn));
+	/** 이벗 상품코드 칸이 비었나 — 비면 처음 재고 칸을 보여 준다(입력 칸 상태 · 판정은 서버) */
+	const ebutBlank = $derived(!/\S/.test(ebutIn));
 </script>
 
 {#snippet hero(pic: { img: string | null; tile: string; icon: string }, slides: boolean)}
@@ -156,17 +208,17 @@
 			sureKind="primary"
 			info="승인하면 제조금액 원장이 함께 만들어져요 · 다음 정산부터 정산금에서 상계해요"
 			onclose={() => (modal = null)}
-			onok={() => done(products.approve(id, stockIn, amountIn, ebutIn), '/products?tab=review')}
+			onok={approve}
 		>
-			<Field label="이벗 상품코드 (선택)" hint={approveHints.ebut}>
+			<Field label="이벗 상품코드 (선택)" hint={ebutBlank ? '비워 두면 아래에 처음 재고를 직접 넣어요' : '재고는 이벗에서 가져와요 · 이벗 재고 연동 전까지는 샵에서 품절로 보여요'}>
 				<input bind:value={ebutIn} maxlength="40" autocomplete="off" placeholder="예: EB2048101" class={INPUT} />
 			</Field>
-			{#if approveHints.needStock}
-				<Field label="처음 재고" hint={approveHints.stock} hintRed={approveHints.stockRed}>
+			{#if ebutBlank}
+				<Field label="처음 재고" hint="0으로 넣으면 샵에서 품절로 보여요">
 					<input bind:value={stockIn} inputmode="numeric" placeholder="예: 300" class={INPUT} />
 				</Field>
 			{/if}
-			<Field label="제조금액" hint={approveHints.amount}>
+			<Field label="제조금액" hint="승인하면 제조금액 원장 1차가 만들어져요 · 보증금은 서버가 계산해 원장에 적어요">
 				<input bind:value={amountIn} inputmode="numeric" placeholder="예: 400,000" class={INPUT} />
 			</Field>
 		</Modal>
@@ -178,11 +230,11 @@
 			<div class="flex gap-2">
 				{#if armed === 'pause'}
 					<PanelBtn {sm} onclick={() => (armed = null)}>취소</PanelBtn>
-					<PanelBtn {sm} tone="primary" onclick={pause}>정말 일시중지하기</PanelBtn>
+					<PanelBtn {sm} tone="primary" disabled={busy} onclick={() => decide('pause')}>정말 일시중지하기</PanelBtn>
 				{:else}
 					{#if v.can.stock}<PanelBtn {sm} disabled={!!v.stockLock} onclick={() => open('stock')}>재고 수정</PanelBtn>{/if}
 					{#if v.can.pause}<PanelBtn {sm} onclick={() => (armed = 'pause')}>일시중지</PanelBtn>{/if}
-					{#if v.can.resume}<PanelBtn {sm} tone="primary" onclick={() => app.showToast(NOT_YET, 'error')}>다시 판매</PanelBtn>{/if}
+					{#if v.can.resume}<PanelBtn {sm} tone="primary" disabled={busy} onclick={() => decide('resume')}>다시 판매</PanelBtn>{/if}
 				{/if}
 			</div>
 			{#if armed === 'pause'}<p class="text-[12.5px] leading-[1.45] font-semibold text-[#ff9a66]">{v.pauseNote}</p>{:else if v.can.stock && v.stockLock}<p class="text-[12.5px] leading-[1.45] text-white/50">{v.stockLock}</p>{/if}
@@ -190,7 +242,7 @@
 				<div class="flex gap-2">
 					{#if armed === 'end'}
 						<PanelBtn {sm} onclick={() => (armed = null)}>취소</PanelBtn>
-						<PanelBtn {sm} tone="solidRed" onclick={end}>정말 판매 종료하기</PanelBtn>
+						<PanelBtn {sm} tone="solidRed" disabled={busy} onclick={() => decide('end')}>정말 판매 종료하기</PanelBtn>
 					{:else}
 						<PanelBtn {sm} tone="danger" onclick={() => (armed = 'end')}>판매 종료</PanelBtn>
 					{/if}
@@ -315,8 +367,8 @@
 	</div>
 
 	{#if modal === 'stock'}
-		<Modal title="재고 수정" desc="{v.name} · 지금 {v.stock ?? 0}개" ok="저장" onclose={() => (modal = null)} onok={() => done(products.setStock(id, stockIn))}>
-			<Field label="재고" hint={stockHint.text} hintRed={stockHint.red}>
+		<Modal title="재고 수정" desc="{v.name} · 지금 {v.stock ?? 0}개" ok="저장" onclose={() => (modal = null)} onok={saveStock}>
+			<Field label="재고" hint="남은 재고를 이 숫자로 맞춰요 · 0으로 저장하면 샵에서 품절로 보여요">
 				<input bind:value={stockIn} inputmode="numeric" class={INPUT} />
 			</Field>
 		</Modal>
@@ -325,12 +377,12 @@
 			title="이벗 상품코드"
 			desc={v.name}
 			ok="저장"
-			info={v.ebut.info}
-			disabled={!ebutIn.trim()}
+			info={v.ebut.code && !/\S/.test(ebutIn) ? '비우고 저장하면 이벗 상품코드를 지워요 · 재고는 [재고 수정]으로 직접 넣어요' : v.ebut.info}
+			disabled={!v.ebut.code && !/\S/.test(ebutIn)}
 			onclose={() => (modal = null)}
-			onok={() => done(products.setEbutCode(id, ebutIn))}
+			onok={saveEbut}
 		>
-			<Field label="이벗 상품코드" hint="영문 · 숫자 · - · _ 로 40자까지">
+			<Field label="이벗 상품코드" hint={v.ebut.code ? '영문 · 숫자 · - · _ 로 40자까지 · 비우면 지워요' : '영문 · 숫자 · - · _ 로 40자까지'}>
 				<input bind:value={ebutIn} maxlength="40" autocomplete="off" placeholder="예: EB2048101" class={INPUT} />
 			</Field>
 		</Modal>

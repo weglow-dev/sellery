@@ -1,6 +1,7 @@
 /** 상품(§4) 서버 흉내 — 목록 · 신규 심사 · 수정 심사 · 상품 관리의 판정 · 문구 · 동작(메모리 · 새로고침하면 시드로).
  *  2026-12-01: 상품 화면 읽기는 실데이터(0129 · lib/product-view.ts · lib/server/products.ts) — 여기 남은 것은 심사 의견(화면 상태 ops) ·
- *  홈 · 메뉴 숫자 대체(real) · 크리에이터 상세 상품 표(byCreator — 크리에이터 화면이 아직 목) · 동작(승인 · 반려 … — 다음 단계에서 RPC). */
+ *  홈 · 메뉴 숫자 대체(real) · 크리에이터 상세 상품 표(byCreator — 크리에이터 화면이 아직 목) · 제조금액 입력 창(다음 단계).
+ *  승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 수정본 · 재고 수정 · 이벗 상품코드는 2026-12-01 실서버(0130 · lib/product-actions.ts · /api/products/[id]/*). */
 import { won } from '../format';
 import { groupbuys } from './groupbuys.svelte';
 import { ME, NOW, seedCreators } from './seed';
@@ -270,7 +271,8 @@ class ProductsServer {
 	private openRev = (p: ProductRaw) => !!p.rev && approved(p.status);
 	private waiting = (p: ProductRaw) => p.status === 'review' || this.openRev(p);
 	private dayText = (p: ProductRaw) => (p.days ? `${p.days}일 전 ${STATUS_DAYS[p.status]}` : `오늘 ${STATUS_DAYS[p.status]}`);
-	private clearOps(id: string) {
+	/** 처리(반려 · 승인)가 끝나면 그 상품의 의견을 비운다 */
+	clearOps(id: string) {
 		this.ops = { ...this.ops, [id]: [] };
 		this.opSel = { ...this.opSel, [id]: null };
 	}
@@ -579,12 +581,6 @@ class ProductsServer {
 		this.setOpText(id, sel, next);
 		return null;
 	}
-	private takeOps(id: string): [SecNo, string][] {
-		const v = (this.ops[id] ?? []).filter((o) => o.text.trim()).map((o) => [o.sec, o.text.trim()] as [SecNo, string]);
-		this.clearOps(id);
-		return v;
-	}
-
 	// ───────── 제조금액 원장 ─────────
 
 	/** 제조 원장 상세(§10-1 · 상품 관리 [원장 열기]) — 요약 4칸 + 상계 막대 · 제조 차수 표 · 상계 이력(최근 회차부터) · 오른쪽 원장 정보 · 버튼 */
@@ -639,15 +635,6 @@ class ProductsServer {
 
 	// ───────── 입력 확인 · 동작(RPC 자리) — 거절은 문구로 돌려준다 ─────────
 
-	/** 재고 입력 — 0 이상 정수 · 0 이면 품절 안내(§4-2 승인 · §4-4 재고 수정) */
-	private stockOf(input: string): { ok: boolean; n: number; msg: string | null } {
-		const t = input.replace(/[,\s]/g, '');
-		if (!t) return { ok: false, n: 0, msg: null };
-		if (!/^\d+$/.test(t)) return { ok: false, n: 0, msg: '재고는 0 이상의 숫자로 적어 주세요' };
-		const n = Number(t);
-		if (n > 99999) return { ok: false, n, msg: '재고는 99,999개까지 적을 수 있어요' };
-		return { ok: true, n, msg: null };
-	}
 	/** 제조금액 입력 — 숫자만 · ₩10,000 이상 */
 	private amountOf(input: string): { ok: boolean; n: number; msg: string | null } {
 		const t = input.replace(/[,\s₩]/g, '');
@@ -661,49 +648,6 @@ class ProductsServer {
 	private amountHint(input: string) {
 		const a = this.amountOf(input);
 		return a.ok ? `보증금 (25%) ${won(depositOf(a.n))} · 입력하면 바로 보관 중으로 기록돼요` : '보증금은 제조금액의 25%로 자동 계산해요';
-	}
-
-	/** 승인 모달 안내 — 처음 재고 · 제조금액(§4-2 · 승인하면 원장이 함께 만들어진다) */
-	/** 이벗 상품코드 입력 형식 — 영문 · 숫자 · - · _ · 40자(화면도 보지만 최종 판정은 서버) */
-	private ebutOf(input: string): { ok: boolean; code: string; msg: string | null } {
-		const code = input.trim();
-		if (!code) return { ok: false, code, msg: null };
-		if (!/^[A-Za-z0-9_-]{1,40}$/.test(code)) return { ok: false, code, msg: '이벗 상품코드는 영문 · 숫자 · - · _ 로 40자까지 적어 주세요' };
-		return { ok: true, code, msg: null };
-	}
-
-	/** 승인 모달 안내 — 이벗 상품코드(있으면 재고는 이벗에서) · 없으면 처음 재고 직접 · 제조금액(§4-2 · 승인하면 원장이 함께 만들어진다).
-	 *  needStock = 이벗 상품코드를 비웠을 때만 처음 재고 칸을 보여 준다 */
-	approveHints(stockIn: string, amountIn: string, ebutIn: string) {
-		const e = this.ebutOf(ebutIn);
-		const s = this.stockOf(stockIn);
-		const zero = s.ok && s.n === 0;
-		return {
-			ebut: e.code ? '승인하면 재고를 이벗에서 가져와요(5분마다) · 처음 재고는 넣지 않아요' : '비워 둘 시 아래에 임의로 재고를 직접 넣어요',
-			needStock: !e.code,
-			stock: zero ? '재고 0으로 승인하면 샵에서 품절로 보여요' : '상품 관리 상세페이지에서 이벗 상품코드를 등록하면 이벗 연동 재고로 바뀌어요',
-			stockRed: zero,
-			amount: this.amountHint(amountIn)
-		};
-	}
-	approve(id: string, stockIn: string, amountIn: string, ebutIn = ''): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || p.status !== 'review') return { ok: false, msg: '상품 상태가 바뀌었어요 · 목록에서 다시 열어 주세요' };
-		const e = this.ebutOf(ebutIn);
-		if (e.code && !e.ok) return { ok: false, msg: e.msg! };
-		const s = this.stockOf(stockIn);
-		if (!e.code && !s.ok) return { ok: false, msg: s.msg ?? '처음 재고를 적거나 이벗 상품코드를 넣어 주세요' };
-		const a = this.amountOf(amountIn);
-		if (!a.ok) return { ok: false, msg: a.msg! };
-		this.clearOps(id);
-		const ledger = { rounds: [rd(1, a.n, TODAY_LABEL, false, '', me())], offsets: [] };
-		if (e.code) {
-			// 재고는 이벗에서 가져온다(목은 이벗 재고가 없어 비워 둔다 · 기능 단계에서 판매 가능 재고 함수)
-			this.patch(id, () => ({ status: 'live', ebutCode: e.code, stock: null, days: 0, submittedAt: null, ledger }), `승인 · 이벗 상품코드 ${e.code} · 제조금액 ${won(a.n)}`);
-			return { ok: true, msg: '승인했어요 · 재고는 이벗에서 가져오고 제조금액 원장을 만들었어요' };
-		}
-		this.patch(id, () => ({ status: 'live', stock: s.n, days: 0, submittedAt: null, ledger }), `승인 · 재고 ${s.n}개 · 제조금액 ${won(a.n)}`);
-		return { ok: true, msg: '승인했어요 · 샵에 올라갔고 제조금액 원장을 만들었어요' };
 	}
 
 	/** [정정] 창 제조금액 칸 안내 — 금액을 바꾸면 보증금 변화(시안 "보증금 (25%) ₩… → ₩…") */
@@ -726,76 +670,6 @@ class ProductsServer {
 		return { ok: true, msg: `1차 제조금액 ${won(a.n)}을 더했어요 · 보증금 ${won(depositOf(a.n))} 보관 중` };
 	}
 
-	reject(id: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || p.status !== 'review') return { ok: false, msg: '상품 상태가 바뀌었어요 · 목록에서 다시 열어 주세요' };
-		if (!this.opsOf(id).valid) return { ok: false, msg: '의견을 1개 이상 적어 주세요' };
-		const sent = this.takeOps(id);
-		this.patch(id, () => ({ status: 'rejected', sent, days: 0, submittedAt: null, rejects: [...p.rejects, `${TODAY_LABEL} 반려 · 의견 ${sent.length}개`] }), `반려 · 의견 ${sent.length}개`);
-		return { ok: true, msg: `반려했어요 · 의견 ${sent.length}개를 크리에이터에게 보냈어요` };
-	}
-
-	applyRevision(id: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || !this.openRev(p)) return { ok: false, msg: '상품 상태가 바뀌었어요 · 수정본이 이미 정리됐어요' };
-		if ((this.ops[id] ?? []).length) return { ok: false, msg: '의견이 있어서 반영 승인은 잠겨 있어요' };
-		this.clearOps(id);
-		this.patch(id, () => ({ rev: null }), '수정 반영 승인');
-		return { ok: true, msg: '수정본을 샵에 반영했어요' };
-	}
-
-	rejectRevision(id: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || !this.openRev(p)) return { ok: false, msg: '상품 상태가 바뀌었어요 · 수정본이 이미 정리됐어요' };
-		if (!this.opsOf(id).valid) return { ok: false, msg: '의견을 1개 이상 적어 주세요' };
-		const sent = this.takeOps(id);
-		this.patch(id, () => ({ rev: null }), `수정 반려 · 의견 ${sent.length}개`);
-		return { ok: true, msg: '수정본을 반려했어요 · 샵은 지금 내용 그대로예요' };
-	}
-
-	pause(id: string) {
-		this.patch(id, () => ({ status: 'paused', days: 0 }), '일시중지');
-		return '일시중지했어요';
-	}
-	resume(id: string) {
-		this.patch(id, () => ({ status: 'live', days: 0 }), '다시 판매');
-		return '다시 판매를 시작했어요';
-	}
-	/** 이벗 상품코드 저장 — 입력 형식(영문 · 숫자 · - · _ · 40자)은 화면도 보지만 최종 판정은 서버. 재고 조회에만 쓴다 */
-	setEbutCode(id: string, input: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || !approved(p.status)) return { ok: false, msg: '상품 상태가 바뀌었어요 · 목록에서 다시 열어 주세요' };
-		const e = this.ebutOf(input);
-		if (!e.code) return { ok: false, msg: '이벗 상품코드를 적어 주세요' };
-		if (!e.ok) return { ok: false, msg: e.msg! };
-		const code = e.code;
-		if (code === p.ebutCode) return { ok: false, msg: '바뀐 내용이 없어요' };
-		this.patch(id, () => ({ ebutCode: code }), p.ebutCode ? `이벗 상품코드 ${p.ebutCode} → ${code}` : `이벗 상품코드 입력 · ${code}`);
-		return { ok: true, msg: '이벗 상품코드를 저장했어요' };
-	}
-
-	/** 재고 수정 모달 안내 */
-	stockHint(input: string) {
-		const s = this.stockOf(input);
-		const zero = s.ok && s.n === 0;
-		return { text: zero ? '0으로 저장하면 샵에서 품절로 보여요' : '저장하면 샵에 바로 반영돼요', red: zero };
-	}
-	setStock(id: string, input: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || !approved(p.status)) return { ok: false, msg: '상품 상태가 바뀌었어요 · 목록에서 다시 열어 주세요' };
-		if (p.ebutCode) return { ok: false, msg: '이벗 상품코드가 등록된 상품은 재고를 이벗에서 가져와요' };
-		const s = this.stockOf(input);
-		if (!s.ok) return { ok: false, msg: s.msg ?? '재고를 적어 주세요' };
-		this.patch(id, () => ({ stock: s.n }), `재고 ${p.stock ?? 0}개 → ${s.n}개`);
-		return { ok: true, msg: `재고를 ${s.n}개로 바꿨어요` };
-	}
-	end(id: string) {
-		const p = this.find(id)!;
-		const hadRev = this.openRev(p);
-		this.clearOps(id);
-		this.patch(id, () => ({ status: 'ended', rev: null, days: 0 }), hadRev ? '판매 종료 · 열려 있던 수정본 취소' : '판매 종료');
-		return '판매를 종료했어요 · 샵에서 내려갔어요';
-	}
 }
 
 export const products = new ProductsServer();

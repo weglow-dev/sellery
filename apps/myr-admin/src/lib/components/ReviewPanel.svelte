@@ -24,13 +24,16 @@
 		approveNote?: string;
 		freeFoot?: string;
 		rejectNote: string;
-		onreject: () => { ok: boolean; msg: string };
-		onapprove: () => { ok: boolean; msg: string } | void;
+		/** 서버 처리(Promise) — 끝날 때까지 버튼을 잠근다 · 거절이면 msg 를 버튼 위에 */
+		onreject: () => Promise<{ ok: boolean; msg: string }>;
+		onapprove: () => Promise<{ ok: boolean; msg: string } | void>;
 	} = $props();
 
 	const o = $derived(products.opsOf(id));
 	let armed = $state<'reject' | 'approve' | null>(null);
 	let err = $state('');
+	/** 서버 처리 중 — 버튼 잠금 */
+	let busy = $state(false);
 	let box = $state<HTMLDivElement>();
 	$effect(() => {
 		void o.list.length;
@@ -53,19 +56,23 @@
 		if (e) app.showToast(e, 'error');
 		else focusSel();
 	};
-	function reject() {
+	async function reject() {
 		if (armed !== 'reject') {
 			if (!o.valid) return (err = '의견을 1개 이상 적어 주세요');
 			err = '';
 			return (armed = 'reject');
 		}
-		const r = onreject();
+		if (busy) return;
+		busy = true;
+		const r = await onreject().finally(() => (busy = false));
 		armed = null;
 		if (!r.ok) err = r.msg;
 	}
-	function approve() {
+	async function approve() {
 		if (approveSure && armed !== 'approve') return ((err = ''), (armed = 'approve'));
-		const r = onapprove();
+		if (busy) return;
+		busy = true;
+		const r = await onapprove().finally(() => (busy = false));
 		armed = null;
 		if (r && !r.ok) err = r.msg;
 	}
@@ -131,13 +138,13 @@
 			<div class="flex gap-2">
 				{#if armed === 'reject'}
 					<PanelBtn onclick={() => (armed = null)}>취소</PanelBtn>
-					<PanelBtn tone="solidRed" onclick={reject}>정말 반려하기</PanelBtn>
+					<PanelBtn tone="solidRed" disabled={busy} onclick={reject}>정말 반려하기</PanelBtn>
 				{:else if armed === 'approve'}
 					<PanelBtn onclick={() => (armed = null)}>취소</PanelBtn>
-					<PanelBtn tone="primary" onclick={approve}>{approveSure}</PanelBtn>
+					<PanelBtn tone="primary" disabled={busy} onclick={approve}>{approveSure}</PanelBtn>
 				{:else}
-					<PanelBtn tone="danger" onclick={reject}>반려</PanelBtn>
-					<PanelBtn tone="primary" disabled={o.locked} onclick={approve}>{approveLabel}</PanelBtn>
+					<PanelBtn tone="danger" disabled={busy} onclick={reject}>반려</PanelBtn>
+					<PanelBtn tone="primary" disabled={o.locked || busy} onclick={approve}>{approveLabel}</PanelBtn>
 				{/if}
 			</div>
 			{#if armed === 'reject'}<p class="text-[12.5px] leading-[1.45] font-semibold text-danger-fg">{rejectNote}</p>{/if}
