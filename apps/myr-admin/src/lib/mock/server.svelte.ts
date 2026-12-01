@@ -72,10 +72,11 @@ const SETTLE_CHIP: Record<CreatorRaw['settle'], Chip> = {
 };
 /** 사업자 정보는 확인됐지만 토스 본인인증 전 — 크리에이터 목록 칩(확인 완료 대신) */
 const TOSS_CHIP: Chip = { label: '토스 인증 대기', tone: 'red' };
+/** 시안 2026-12-01 — 제출 전 · 다시 제출 필요는 빨강(크리에이터 차례 · 기한 지남) · 확인 중 주황 · 확인 완료 회색 */
 const TAX_CHIP: Record<TaxRaw['status'], Chip> = {
-	none: { label: '제출 전', tone: 'grey' },
+	none: { label: '제출 전', tone: 'red' },
 	chk: { label: '확인 중', tone: 'orange' },
-	ok: { label: '확인 완료', tone: 'mint' },
+	ok: { label: '확인 완료', tone: 'grey' },
 	redo: { label: '다시 제출 필요', tone: 'red' }
 };
 
@@ -343,9 +344,13 @@ class MockServer {
 				confirmNoteTone = 'orange';
 			} else confirmNote = `지금 확인하면 ${runDay()} 오후 1시 지급`;
 		}
+		// 버튼(시안 2026-12-01) — 확인 중이면 [다시 제출 요청] · [수취 확인](낸 뒤 합계가 바뀌었으면 수취 확인 없음) · 그 밖에는 [크리에이터 열기]만(화면)
 		const actions: TaxView['actions'] = [];
+		if (t.status === 'chk') actions.push('redo');
 		if (t.status === 'chk' && !blocked) actions.push('confirm');
-		if (t.status === 'chk' || (t.status === 'ok' && !p.paid && !p.sending)) actions.push('redo');
+		const late = t.status === 'none' || t.status === 'redo';
+		// 낸 세금계산서 금액 — 낸 합계가 지금과 다르면 그때 값(공급가액 · 세액도 서버가 나눈 값) · 아니면 지금 값
+		const sentOld = t.approvalNo && t.sentTotal !== null && t.sentSplit ? { total: t.sentTotal, ...t.sentSplit } : null;
 		return {
 			...t,
 			name: c.name,
@@ -360,7 +365,10 @@ class MockServer {
 			confirmNote,
 			confirmNoteTone,
 			blocked,
-			actions
+			actions,
+			rowChips: [TAX_CHIP[t.status], ...(late ? [{ label: '기한 지남', tone: 'red' as const }] : []), ...pv.headChips.slice(0, 1)],
+			sent: sentOld ? { ...sentOld, diff: true } : { total: t.total, supply: t.supply, vat: t.vat, diff: false },
+			dueText: late && t.overdue ? `${t.due}까지 · 기한 지남` : null
 		};
 	};
 
@@ -368,14 +376,43 @@ class MockServer {
 		return this.taxesRaw.map(this.taxView);
 	}
 
-	taxTabs() {
-		const v = this.taxesRaw;
-		const n = (s: TaxRaw['status']) => v.filter((t) => t.status === s).length;
+	/** 세금계산서 목록(시안 2026-12-01 · 지급 › 세금계산서) — 탭 확인 중(기본) · 다시 제출 필요 · 확인 완료 · 제출 전(둘은 빨간 숫자) + 정산월 · 검색(이름 · 상호 · 사업자번호 · 승인번호) */
+	private static TAX_TABS: { id: TaxRaw['status']; name: string; hot?: boolean }[] = [
+		{ id: 'chk', name: '확인 중' },
+		{ id: 'redo', name: '다시 제출 필요', hot: true },
+		{ id: 'ok', name: '확인 완료' },
+		{ id: 'none', name: '제출 전', hot: true }
+	];
+	taxList({ month, tab, q }: { month: string; tab: string; q: string }) {
+		const oct = month === '10월분';
+		const all = oct ? this.taxes : [];
+		const tabs = MockServer.TAX_TABS.map((t) => ({ id: t.id, name: t.name, count: all.filter((x) => x.status === t.id).length, hot: t.hot }));
+		const cur = MockServer.TAX_TABS.find((t) => t.id === tab)?.id ?? 'chk';
+		const s = q.trim().toLowerCase().replace(/-/g, '');
+		const rows = all.filter((x) => x.status === cur).filter((x) => !s || `${x.name}${x.firm}${x.bizNo}${x.approvalNo ?? ''}`.toLowerCase().replace(/-/g, '').includes(s));
+		const chkN = all.filter((x) => x.status === 'chk').length;
+		const lateN = all.filter((x) => x.status === 'none' || x.status === 'redo').length;
+		const EMPTY: Record<TaxRaw['status'], string> = { chk: '확인을 기다리는 세금계산서가 없어요', redo: '다시 제출을 요청한 세금계산서가 없어요', ok: '확인 완료한 세금계산서가 없어요', none: '아직 내지 않은 크리에이터가 없어요' };
+		return {
+			tabs,
+			tab: cur,
+			rows,
+			months: PAY_MONTHS,
+			// 머리 요약 — "확인 대기 N건(주황) · 발행 기한 11월 10일 지남 N명(빨강)"
+			sum: oct
+				? [{ t: '확인 대기 ' }, { t: `${chkN}건`, tone: chkN ? ('orange' as const) : undefined }, { t: ' · 발행 기한 11월 10일 지남 ' }, { t: `${lateN}명`, tone: lateN ? ('red' as const) : undefined }]
+				: [{ t: `${month}은 모두 확인 완료했어요` }],
+			tip: oct ? { strong: '확인하면 다음 자동 이체(영업일 오후 1시)에 지급돼요', rest: ' · 세금계산서가 확인되지 않으면 지급이 보류돼요' } : null,
+			empty: oct ? (s ? '찾는 세금계산서가 없어요' : EMPTY[cur]) : `${month}은 모두 확인 완료했어요`
+		};
+	}
+
+	/** 지급 메뉴 하위 화면(시안 paySubs) — [지급](결과 확인 · 운영 조치 · 계좌 확인 필요) · [세금계산서](확인 대기 + 기한 지남) 건수 */
+	get paySubs() {
+		const c = this.counts;
 		return [
-			{ id: 'chk', name: '확인 중', count: n('chk') },
-			{ id: 'redo', name: '다시 제출 필요', count: n('redo') },
-			{ id: 'ok', name: '확인 완료', count: n('ok') },
-			{ id: 'none', name: '제출 전', count: n('none') }
+			{ key: 'payouts', label: '지급', href: '/payouts', n: c.check.length + c.ops.length + c.account.length },
+			{ key: 'tax', label: '세금계산서', href: '/payouts/tax', n: c.taxChk.length + c.taxLate }
 		];
 	}
 
@@ -537,6 +574,8 @@ class MockServer {
 			taxChk: this.taxes.filter((t) => t.status === 'chk'),
 			taxOverdue: tx.filter((t) => t.overdue).length,
 			taxRedo: tx.filter((t) => t.status === 'redo').length,
+			/** 크리에이터 차례(제출 전 · 다시 제출 필요) — 지급 › 세금계산서 건수 · 상단 지급 배지 */
+			taxLate: tx.filter((t) => t.status === 'none' || t.status === 'redo').length,
 			settleWait: this.creatorsRaw.filter((c) => c.settle === 'wait').length,
 			/** 정산 정보 확인 대기 중 계좌 확인 필요 실패가 걸린 크리에이터 — 확인하면 다음 자동 이체(영업일 오후 1시)에 다시 보낸다 */
 			settleAcct: fk('account').filter((p) => this.creator(p.creatorId).settle === 'wait').length
@@ -553,8 +592,8 @@ class MockServer {
 			cs: { n: cs.counts.inqOpen + cs.counts.pending + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail, hot: cs.counts.inqLate + cs.counts.creatorLate + cs.counts.refundRetry + cs.counts.pickupFail > 0 },
 			talk: { n: talk.counts.waiting, hot: false },
 			settle: { n: settle.counts.noMfg, hot: false },
-			payouts: { n: c.check.length + c.ops.length + c.account.length, hot: c.check.length + c.ops.length + c.account.length > 0 },
-			tax: { n: c.taxChk.length + c.taxOverdue, hot: c.taxOverdue > 0 }
+			// 세금계산서는 지급 안 하위 화면(시안 2026-12-01) — 지급 배지에 확인 대기 · 기한 지남을 더한다
+			payouts: { n: c.check.length + c.ops.length + c.account.length + c.taxChk.length + c.taxLate, hot: c.check.length + c.ops.length + c.account.length + c.taxOverdue > 0 }
 		};
 	}
 
@@ -615,9 +654,9 @@ class MockServer {
 				chip('재시도 대기', c.retry, 'grey', '/payouts?tab=fail'),
 				chip('지급 보류', c.hold.length, 'grey', '/payouts?tab=hold')
 			]),
-			row('tax', '세금계산서', 'm_tax', '/tax', [
-				chip('기한 지남', late, 'red', tx.some((t) => t.status === 'none') ? '/tax?tab=none' : '/tax?tab=redo'),
-				chip('확인 대기', chk, 'orange', '/tax?tab=chk')
+			row('tax', '세금계산서', 'm_tax', '/payouts/tax', [
+				chip('기한 지남', late, 'red', tx.some((t) => t.status === 'none') ? '/payouts/tax?tab=none' : '/payouts/tax?tab=redo'),
+				chip('확인 대기', chk, 'orange', '/payouts/tax?tab=chk')
 			])
 		];
 		const hot = rows.reduce((a, r) => a + r.chips.filter((x) => x.tone === 'red').length, 0);
@@ -632,8 +671,8 @@ class MockServer {
 		const pct = (a: number, b: number) => Math.round((a / (b || a || 1)) * 100);
 		const curSteps: Omit<HomeStep, 'state' | 'pill'>[] = [
 			{ no: '1', title: '정산 확정', when: '11월 1일 오후 1시 · 자동', val: String(conf), of: '건', pct: 100, desc: heldN ? `제조금액 미입력 ${heldN}개 상품은 다음 회차로` : '보류 없이 확정됐어요', tone: heldN ? 'orange' : 'plain', href: '/settle/rounds' },
-			{ no: '2', title: '세금계산서 제출', when: '11월 10일까지 · 크리에이터', val: String(sub), of: `/ ${conf}`, pct: pct(sub, conf), desc: late ? `기한 지남 ${late}명` : '모두 냈어요', tone: late ? 'red' : 'plain', href: tx.some((t) => t.status === 'none') ? '/tax?tab=none' : '/tax?tab=redo' },
-			{ no: '3', title: '수취 확인', when: '제출되는 대로 · 운영', val: String(okN), of: `/ ${conf}`, pct: pct(okN, conf), desc: chk ? `확인 대기 ${chk}건` : '확인할 게 없어요', tone: chk ? 'orange' : 'plain', href: '/tax?tab=chk' },
+			{ no: '2', title: '세금계산서 제출', when: '11월 10일까지 · 크리에이터', val: String(sub), of: `/ ${conf}`, pct: pct(sub, conf), desc: late ? `기한 지남 ${late}명` : '모두 냈어요', tone: late ? 'red' : 'plain', href: tx.some((t) => t.status === 'none') ? '/payouts/tax?tab=none' : '/payouts/tax?tab=redo' },
+			{ no: '3', title: '수취 확인', when: '제출되는 대로 · 운영', val: String(okN), of: `/ ${conf}`, pct: pct(okN, conf), desc: chk ? `확인 대기 ${chk}건` : '확인할 게 없어요', tone: chk ? 'orange' : 'plain', href: '/payouts/tax?tab=chk' },
 			{ no: '4', title: '자동 이체', when: '영업일 오후 1시 · 자동', val: String(paid.length), of: `/ ${conf}`, pct: pct(paid.length, conf), desc: `${payDay} ${plan.send.length}건 예정 · 송금 중 ${c.sending} · 예외 ${exc}`, tone: exc ? 'red' : 'plain', href: exc ? '/payouts?tab=fail' : '/payouts?tab=ready' }
 		];
 		// 단계 상태(시안 2026-11-24) — 끝남(✓) · 진행 중(강조 · "진행 중") · 아직(흐리게)
@@ -646,8 +685,8 @@ class MockServer {
 		// 다음 회차(11월분) — 매월 1일 오후 1시에 확정되기 전까지는 일정만(값 없음 · "확정 전")
 		const nextSteps: Omit<HomeStep, 'state' | 'pill'>[] = [
 			{ no: '1', title: '정산 확정', when: `${o.settle.nextAt} · 자동`, val: `D-${o.settle.dday}`, of: '', pct: 0, desc: '11월 판매분을 자동으로 계산하고 확정해요', tone: 'plain', href: '/settle' },
-			{ no: '2', title: '세금계산서 제출', when: '12월 10일까지 · 크리에이터', val: '—', of: '', pct: 0, desc: '정산이 확정되면 크리에이터에게 안내가 가요', tone: 'plain', href: '/tax' },
-			{ no: '3', title: '수취 확인', when: '제출되는 대로 · 운영', val: '—', of: '', pct: 0, desc: '제출된 건부터 확인해요', tone: 'plain', href: '/tax' },
+			{ no: '2', title: '세금계산서 제출', when: '12월 10일까지 · 크리에이터', val: '—', of: '', pct: 0, desc: '정산이 확정되면 크리에이터에게 안내가 가요', tone: 'plain', href: '/payouts/tax' },
+			{ no: '3', title: '수취 확인', when: '제출되는 대로 · 운영', val: '—', of: '', pct: 0, desc: '제출된 건부터 확인해요', tone: 'plain', href: '/payouts/tax' },
 			{ no: '4', title: '자동 이체', when: '영업일 오후 1시 · 자동', val: '—', of: '', pct: 0, desc: '수취 확인된 건부터 건마다 나가요', tone: 'plain', href: '/payouts' }
 		];
 		const withSt = (list: Omit<HomeStep, 'state' | 'pill'>[], st: HomeStep['state'][], nowPill: string): HomeStep[] =>
