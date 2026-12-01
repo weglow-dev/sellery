@@ -55,7 +55,8 @@ select is((select jsonb_agg((l ->> 'has_refund')::boolean order by l ->> 'name',
           '[false, true, false]'::jsonb, '콘솔 주문 줄 has_refund = 같은 함수 값');
 update public.myr_order_items set status = 'CANCELED' where id = '00000000-0000-4000-8000-00000000c043';
 select is((select public.myr_line_has_refund(i) from public.myr_order_items i where i.id = '00000000-0000-4000-8000-00000000c043'), false, '취소 줄(환불 수량 0)은 환불 아님 — 돈이 오가지 않았다');
-select is((public.myr_app_seller_sales('00000000-0000-4000-8000-00000000c011') ->> 'refunded_orders')::int, 1, '홈 CS 비율의 환불 주문 수도 같은 함수(실적 줄 has_refund)');
+-- 기준 시각 = 그 주문의 결제 시각 — 실적은 p_now 가 속한 KST 달만 센다(now() 를 쓰면 결제가 now() - 5일이라 매달 1~5일에 지난달로 넘어가 0건이 된다 · 2026-12-01 CI)
+select is((public.myr_app_seller_sales('00000000-0000-4000-8000-00000000c011', (select paid_at from public.myr_orders where id = '00000000-0000-4000-8000-00000000c031')) ->> 'refunded_orders')::int, 1, '홈 CS 비율의 환불 주문 수도 같은 함수(실적 줄 has_refund)');
 
 select * from finish();
 rollback;
