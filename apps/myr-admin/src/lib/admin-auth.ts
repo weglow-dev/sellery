@@ -12,6 +12,9 @@ export function isPublicPath(pathname: string): boolean {
 	return PUBLIC_EXACT.has(pathname) || pathname.startsWith('/auth/');
 }
 
+/** 콘솔 API(`/api/*`) — 세션이 없으면 로그인 화면으로 보내지 않고 401 JSON(fetch 가 로그인 HTML 을 받지 않게 · hooks) */
+export const isApiPath = (pathname: string): boolean => pathname === '/api' || pathname.startsWith('/api/');
+
 /** 로그인 뒤 돌아갈 곳 — 같은 오리진 경로만(오픈 리다이렉트 방지 · `/auth/` `/login` 은 루프라 제외). 비면 홈 */
 export const adminNext = (next: string | null | undefined): string => safeNext(next);
 

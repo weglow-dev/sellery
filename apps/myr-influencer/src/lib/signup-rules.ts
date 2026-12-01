@@ -154,17 +154,5 @@ export function acceptFailure(code: AcceptCode | string, field?: string | null):
 
 export const submitLabel = (missing: number): string => (missing === 0 ? '가입 완료하기' : `가입 완료하기 · ${missing}개 남음`);
 
-/**
- * 초대 유효기간 표시 — "12월 4일까지 · 30일 남음". 날짜는 한국 시각 기준.
- * daysLeft 는 남은 시간을 하루 단위로 올림(오늘 안에 끝나면 "오늘까지").
- */
-export function inviteValidity(expiresAt: string, now: Date = new Date()): { until: string; left: string; expired: boolean } {
-	const end = new Date(expiresAt);
-	const ms = end.getTime() - now.getTime();
-	if (!Number.isFinite(ms) || ms <= 0) return { until: '', left: '', expired: true };
-	const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).formatToParts(end);
-	const m = parts.find((p) => p.type === 'month')?.value ?? '';
-	const d = parts.find((p) => p.type === 'day')?.value ?? '';
-	const days = Math.ceil(ms / 86_400_000);
-	return { until: `${m}월 ${d}일까지`, left: days <= 1 ? '오늘까지' : `${days}일 남음`, expired: false };
-}
+/** 초대 유효기간 표시 — 운영 콘솔과 같이 쓰려고 `@sellery/myr-core/invite-rules` 로 옮겼다(2026-12-01) */
+export { inviteValidity } from '@sellery/myr-core/invite-rules';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOGIN_EMPTY, NOT_OPERATOR, adminNext, authErrorMessage, gateLocation, isPublicPath, loginEmpty, loginPath, parseLoginForm } from '../lib/admin-auth';
+import { LOGIN_EMPTY, NOT_OPERATOR, adminNext, isApiPath, authErrorMessage, gateLocation, isPublicPath, loginEmpty, loginPath, parseLoginForm } from '../lib/admin-auth';
 
 const fd = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
 
@@ -11,6 +11,15 @@ describe('공개 경로', () => {
 	});
 	it('콘솔 화면은 막힌다', () => {
 		for (const p of ['/', '/payouts', '/products/P1', '/login/x', '/loginx', '/talk']) expect(isPublicPath(p)).toBe(false);
+	});
+});
+
+describe('API 경로', () => {
+	it('/api 와 그 아래만 — 세션이 없으면 hooks 가 401 JSON', () => {
+		expect(isApiPath('/api/invites')).toBe(true);
+		expect(isApiPath('/api')).toBe(true);
+		expect(isApiPath('/apis')).toBe(false);
+		expect(isApiPath('/creators')).toBe(false);
 	});
 });
 
