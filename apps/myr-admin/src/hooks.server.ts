@@ -1,0 +1,75 @@
+import type { Handle } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
+import { sequence } from '@sveltejs/kit/hooks';
+import { createServerClient } from '@supabase/ssr';
+import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public';
+import { isPublicPath, loginPath } from '$lib/admin-auth';
+import '$lib/server/env';
+
+/* Supabase SSR 세션 — apps/myr-influencer/src/hooks.server.ts 골격 복사(로그인 유지 쿠키는 없다 — 시안 §2 는 이메일 · 비밀번호 · [로그인]만).
+   요청마다 createServerClient 1회 → locals.supabase · locals.safeGetSession(). cookieOptions 는 지정하지 않는다 — host-only(자기 도메인).
+   PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY 가 비어 있으면(키 없는 로컬 · CI 더미) Supabase 없이 통과 — 게이트는 세션 없음으로 본다. */
+const supabase: Handle = async ({ event, resolve }) => {
+	let authHeaders: Record<string, string> = {};
+	event.locals.supabase =
+		PUBLIC_SUPABASE_URL && PUBLIC_SUPABASE_ANON_KEY
+			? createServerClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, {
+					cookies: {
+						getAll: () => event.cookies.getAll(),
+						setAll: (cookiesToSet, headers) => {
+							try {
+								for (const { name, value, options } of cookiesToSet) event.cookies.set(name, value, { ...options, path: '/' });
+							} catch (e) {
+								// 응답이 나간 뒤의 쿠키 쓰기는 SvelteKit 이 throw 한다 — 아래에서 resolve 전에 토큰 갱신을 끝내 두므로 정상 경로에선 오지 않는다(apps/myr-shop 과 같은 처리)
+								console.warn('[hooks] 응답 뒤 세션 쿠키 쓰기 무시', e);
+							}
+							authHeaders = headers; // Cache-Control: private, no-store … — 쿠키를 쓴 응답을 CDN 이 캐시하지 않게
+						}
+					}
+				})
+			: null;
+	// createServerClient 와 getUser() 사이에 다른 코드를 두지 않는다 — safeGetSession 이 그 자리. 요청당 한 번만 Supabase Auth 에 묻는다.
+	// getUser(Auth 서버 확인)를 쓴다 — 다른 기기에서 로그아웃 · 비밀번호를 바꾼 세션이 토큰 만료까지 통과하지 않게(크리에이터 콘솔과 같은 결정 · 2026-11-05)
+	let sessionOnce: ReturnType<App.Locals['safeGetSession']> | undefined;
+	event.locals.safeGetSession = () =>
+		(sessionOnce ??= (async () => {
+			const sb = event.locals.supabase;
+			if (!sb) return { session: null, user: null };
+			const {
+				data: { session }
+			} = await sb.auth.getSession();
+			if (!session) return { session: null, user: null };
+			const {
+				data: { user },
+				error
+			} = await sb.auth.getUser(); // JWT 검증 — 쿠키 값만 믿지 않는다
+			if (error || !user) return { session: null, user: null };
+			return { session, user };
+		})());
+	// 토큰 갱신(=새 쿠키 쓰기)을 응답 생성 전에 끝낸다 — load 에서만 부르면 갱신이 응답보다 늦어 새 토큰이 브라우저에 안 가는 경우가 있다(apps/myr-shop 과 같은 처리)
+	if (event.locals.supabase) await event.locals.supabase.auth.getSession().catch(() => undefined);
+	const response = await resolve(event, {
+		filterSerializedResponseHeaders: (name) => name === 'content-range' || name === 'x-supabase-api-version'
+	});
+	for (const [k, v] of Object.entries(authHeaders)) response.headers.set(k, v);
+	return response;
+};
+
+/* 세션 게이트 — 공개 경로(로그인 · /auth/* · robots) 밖에서 세션이 없으면 로그인으로.
+   보조 가드다 — "운영자인가"(profiles.role='admin')는 콘솔 레이아웃 · 데이터를 주는 page load · action 의 requireOperator 가 정한다. */
+const gate: Handle = async ({ event, resolve }) => {
+	if (!isPublicPath(event.url.pathname)) {
+		const { user } = await event.locals.safeGetSession();
+		if (!user) redirect(302, loginPath(event.url.pathname + event.url.search));
+	}
+	return resolve(event);
+};
+
+/* 세션이 실린 응답은 캐시하지 않는다 */
+const noStore: Handle = async ({ event, resolve }) => {
+	const response = await resolve(event);
+	if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'private, no-store');
+	return response;
+};
+
+export const handle = sequence(supabase, gate, noStore);

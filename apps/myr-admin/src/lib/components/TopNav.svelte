@@ -5,7 +5,7 @@
 	import HeadIcons from './HeadIcons.svelte';
 
 	/** PC(lg~) 상단 메뉴 72px — 시안 "MYR Admin PC"와 같게(2026-11-24).
-	 *  로고 · 메뉴(처리할 건수 배지 = 홈 숫자 §1-1 · 고른 메뉴는 주황 밑줄) · 오른쪽 파트너팀 톡 아이콘(답할 차례 수) · 내 계정(이름 · 로그아웃).
+	 *  로고 · 메뉴(처리할 건수 배지 = 홈 숫자 §1-1 · 고른 메뉴는 주황 밑줄) · 오른쪽 파트너팀 톡 아이콘(답할 차례 수) · 내 계정(로그아웃만).
 	 *  모바일은 MobileTop(로고 · 같은 HeadIcons) + 하단 탭(TabBar) + 전체 메뉴(MenuSheet) */
 	const nav = $derived(server.nav);
 	const items = $derived(TOP_NAV.map((t) => ({ ...t, href: MENUS.find((m) => m.key === t.key)!.href })));
