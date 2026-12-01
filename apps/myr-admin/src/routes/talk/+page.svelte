@@ -6,7 +6,6 @@
 	import { setParams } from '$lib/url';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import PageHead from '$lib/components/PageHead.svelte';
 
 	/** 파트너팀 톡 — docs/myr-admin-screens.md §7-2(0125). 크리에이터 ↔ 운영 대화방 · 크리에이터마다 방 하나 · 글만 · 실시간 아님.
 	 *  PC: 왼쪽 대화방 목록(탭 답할 차례 · 전체) + 오른쪽 대화 — 고른 방이 없으면 목록 첫 방을 연다(주소는 그대로).
@@ -199,14 +198,16 @@
 	</div>
 {/snippet}
 
-<div class="animate-up-in px-5 pb-10 lg:mx-auto lg:max-w-[1240px] lg:px-10 lg:pt-7 lg:pb-14">
-	<PageHead title="파트너팀 톡">
-		{#snippet sum()}<span class="lg:hidden">{talk.sum}</span>{/snippet}
-		{#snippet actions()}<span class="hidden text-[14px] text-white/55 tabular-nums lg:block">{talk.sum}</span>{/snippet}
-	</PageHead>
+<!-- PC 높이 — 화면(100dvh) − 상단 메뉴 72 − 위 여백 28 − 머리 52 − 사이 20 − 아래 여백 40 = 100dvh − 212px 라 <main> 에 스크롤이 생기지 않는다(2026-12-01) -->
+<div class="animate-up-in px-5 pb-10 lg:mx-auto lg:max-w-[1240px] lg:px-10 lg:pt-7 lg:pb-10">
+	<!-- 머리(시안) — 큰 제목 "파트너팀 톡" + 요약 · PC 는 제목 32px 왼쪽 · 요약 오른쪽, 모바일은 제목 26px 아래 요약 -->
+	<div class="mt-1.5 lg:mt-0 lg:flex lg:min-h-[52px] lg:items-center lg:justify-between lg:gap-4">
+		<h1 class="text-[26px] font-extrabold tracking-[-0.03em] lg:text-[32px]">파트너팀 톡</h1>
+		<p class="mt-1.5 text-[13px] text-white/55 tabular-nums lg:mt-0 lg:text-[14px]">{talk.sum}</p>
+	</div>
 
 	<!-- PC — 왼쪽 대화방 목록 · 오른쪽 대화 -->
-	<div class="mt-5 hidden min-h-[560px] gap-4 lg:grid lg:h-[calc(100dvh-72px-108px)] lg:grid-cols-[380px_minmax(0,1fr)]">
+	<div class="mt-5 hidden min-h-[560px] gap-4 lg:grid lg:h-[calc(100dvh-212px)] lg:grid-cols-[380px_minmax(0,1fr)]">
 		<div class="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-white/8 bg-white/3">
 			<div class="flex shrink-0 gap-2 px-3.5 pt-3.5 pb-3" role="group" aria-label="대화방 상태">{@render tabsEl()}</div>
 			<div class="no-bar min-h-0 flex-1 overflow-y-auto">{@render rowsEl()}</div>
