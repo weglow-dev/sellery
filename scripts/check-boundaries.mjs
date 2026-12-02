@@ -300,6 +300,11 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0132 운영 처리 기록 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /['"`]admin:(\$\{|['"`]\s*\+)/,
+    why: "운영자 표시값('admin:<user id>')을 TS 에서 만듦 — 운영자 user id 를 RPC 에 넘기고 표시값은 DB myr_admin_actor(0132)가 만든다",
+  },
   // 0131 운영 콘솔 파트너팀 톡 — pgTAP 표의 같은 판정과 짝
   {
     re: /last_?[sS]ender\s*===?\s*['"]seller['"]|['"]seller['"]\s*===?\s*[\w.]*last_?[sS]ender/,

@@ -7,9 +7,9 @@ select plan(73);
 select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb,integer,text,integer}'::text[], 'anon', '{}'::text[], 'anon 은 review_product 불가');
 select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb,integer,text,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 review_product 불가');
 select function_privs_are('public', 'myr_app_admin_review_product', '{uuid,text,text,uuid,jsonb,integer,text,integer}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 review_product 가능');
-select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer}'::text[], 'anon', '{}'::text[], 'anon 은 set_stock 불가');
-select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 set_stock 불가');
-select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 set_stock 가능');
+select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer,uuid}'::text[], 'anon', '{}'::text[], 'anon 은 set_stock 불가');
+select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 set_stock 불가');
+select function_privs_are('public', 'myr_app_admin_set_stock', '{uuid,integer,uuid}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 set_stock 가능');
 
 -- 새 판정 함수
 select is(public.myr_ebut_code_clean('  EB2048101 '), 'EB2048101', '이벗 코드 정리 — 앞뒤 공백을 뺀다');
@@ -102,9 +102,9 @@ select is((select stock from public.myr_products where id = '00000000-0000-4000-
 select is((select stock from public.myr_products where id = '00000000-0000-4000-8000-0000000013f6'), 10, '잠긴 상품 재고는 그대로');
 
 -- 이벗 상품코드 입력 · 수정 · 지우기
-select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text}'::text[], 'anon', '{}'::text[], 'anon 은 set_ebut_code 불가');
-select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 set_ebut_code 불가');
-select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 set_ebut_code 가능');
+select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text,uuid}'::text[], 'anon', '{}'::text[], 'anon 은 set_ebut_code 불가');
+select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 set_ebut_code 불가');
+select function_privs_are('public', 'myr_app_admin_set_ebut_code', '{uuid,text,uuid}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 set_ebut_code 가능');
 select is(public.myr_app_admin_set_ebut_code('00000000-0000-4000-8000-0000000013ff', 'EB1'), '{"ok": false, "code": "NOT_FOUND"}'::jsonb, '이벗 코드 — 없는 상품 NOT_FOUND');
 select is(public.myr_app_admin_set_ebut_code('00000000-0000-4000-8000-0000000013f7', 'EB1'), '{"ok": false, "code": "WRONG_STATUS", "status": "pending"}'::jsonb, '이벗 코드 — 심사 대기 WRONG_STATUS');
 select is(public.myr_app_admin_set_ebut_code('00000000-0000-4000-8000-0000000013f4', 'EB 1'), '{"ok": false, "code": "BAD_EBUT_CODE"}'::jsonb, '이벗 코드 — 형식이 틀리면 BAD_EBUT_CODE');

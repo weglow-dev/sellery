@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(302);
+select plan(305);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -487,6 +487,10 @@ insert into _rules (label, pat, allowed) values
   -- 0131 운영 콘솔 파트너팀 톡
   ('지난 분 수(초 ÷ 60) — 일 단위(÷ 86400) 계산은 다른 판정', $p$extract\(\s*epoch\s+from[^;]*\)\)?\s*/\s*60\M$p$, '{myr_minutes_since}'),
   ('답할 차례인 방이 기다린 분 — 목록 · 대화가 같이', $p$myr_partner_waiting\(\w+\)\s+then$p$,          '{myr_partner_wait_mins}'),
+  -- 0132 운영 처리 기록
+  ('운영자 표시값(admin:<user id> · 없으면 script) — 처리 기록 · 제조 원장 입력자', $p$'admin:'\s*\|\|$p$,                    '{myr_admin_actor}'),
+  ('반려 기록 내용(사유 · 의견 수) — 상품 · 수정본 반려',  $p$'items'\s*,\s*jsonb_array_length$p$,                         '{myr_admin_reject_detail}'),
+  ('운영 처리 기록 쓰기',                        $p$insert\s+into\s+public\.myr_admin_actions$p$,                        '{myr_admin_log}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok
