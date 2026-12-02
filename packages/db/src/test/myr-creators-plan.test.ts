@@ -48,13 +48,13 @@ describe("inviteRedirect — 템플릿이 &token_hash 를 붙이므로 ? 쿼리�
 describe("formatCreatorsTable", () => {
   it("머리줄 + 크리에이터 줄 · 미연결 · 정지 표시", () => {
     const t = formatCreatorsTable([
-      { handle: "@minji.routine", name: "민지 루틴", total: 3, listed: 2, active: true, email: "minji@myr.test" },
-      { handle: "@jun.fit", name: "준 피트", total: 1, listed: 1, active: false, email: null }
+      { handle: "@minji.routine", name: "민지 루틴", total: 3, listed: 2, stopped: false, email: "minji@myr.test" },
+      { handle: "@jun.fit", name: "준 피트", total: 1, listed: 1, stopped: true, email: null }
     ]);
     const lines = t.split("\n");
     expect(lines).toHaveLength(3);
-    expect(lines[1]).toBe("@minji.routine\t민지 루틴\t2/3\tY\tminji@myr.test");
-    expect(lines[2]).toBe("@jun.fit\t준 피트\t1/1\tN(정지)\t(미연결)");
+    expect(lines[1]).toBe("@minji.routine\t민지 루틴\t2/3\t-\tminji@myr.test");
+    expect(lines[2]).toBe("@jun.fit\t준 피트\t1/1\t정지\t(미연결)");
     expect(formatCreatorsTable([])).toBe("(없음)");
   });
 });

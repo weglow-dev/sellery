@@ -17,13 +17,13 @@ export async function sendPasswordReset(input: { email: string; consoleUrl: stri
 		const { data, error } = await admin().auth.admin.generateLink({ type: 'recovery', email: input.email });
 		const tokenHash = data?.properties?.hashed_token;
 		if (error || !data?.user || !isTokenHash(tokenHash)) return { sent: false, reason: 'no_user' };
-		const { data: seller, error: sErr } = await admin().from('sellers').select('name, active').eq('user_id', data.user.id).maybeSingle();
+		const { data: seller, error: sErr } = await admin().from('sellers').select('name, stopped:myr_seller_stopped').eq('user_id', data.user.id).maybeSingle();
 		if (sErr) {
 			console.error('[password-reset] sellers lookup failed:', sErr.message);
 			return { sent: false, reason: 'db_error' };
 		}
 		if (!seller) return { sent: false, reason: 'not_creator' };
-		if (!seller.active) return { sent: false, reason: 'suspended' };
+		if (seller.stopped) return { sent: false, reason: 'suspended' };
 		const tpl = passwordResetMail({ name: String(seller.name), email: input.email, link: recoveryLink(input.consoleUrl, tokenHash), tokenHash });
 		const r = await sendMail({ to: input.email, subject: tpl.subject, html: tpl.html, text: tpl.text, tag: tpl.tag, idempotencyKey: tpl.idempotencyKey });
 		if (!r.ok) {

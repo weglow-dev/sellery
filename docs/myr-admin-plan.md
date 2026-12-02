@@ -22,9 +22,9 @@
 | **1** | 상품 검수(§4) | **콘솔(2026-12-01 · 0129 읽기 · 0130 쓰기)** — 스크립트 `review` · `revisions` · `review-revision` 은 지웠다 · 원장 없는 상품 제조금액 입력은 아직 | 크리에이터가 심사 요청을 시작하면 매일 쓴다 · 반려 의견을 터미널로 쓰기 어렵다 |
 | **1** | 크리에이터 초대(§5-1) | **보내기는 콘솔(2026-12-01)** · 목록 · 취소는 아직 `myr-invites.mjs list` · `revoke` | 가입이 초대로만 된다(결정 14) |
 | 2 | 주문 · 송장 · 배송 완료 예외(§6) | **콘솔(2026-12-02 · 0133 읽기 · 0134 쓰기)** — 스크립트 `myr-ops.mjs orders` · `ship` · `ship-csv` · `deliver` · `undelivered` 와 샵 `/api/ops/ship` · `/api/ops/deliver` 는 지웠다 · 이벗 발주 실패 · 예외 환불은 아직 | 이벗 자동 연동 전까지 발송 처리 · 배송 완료가 찍혀야 정산된다 |
-| 2 | 문의(§7-1) | 없음(크리에이터만 답변) | 크리에이터 미응답 대비 |
+| 2 | 문의(§7-1) | 없음(크리에이터만 답변) | 크리에이터 미응답 대비 · **정지된 크리에이터의 문의 · 교환 · 환불은 운영이 답한다**(0137 정지 창 안내 — CS 단계에서 운영 답변 · 처리가 붙어야 실제로 된다) |
 | 2 | 파트너팀 톡(§7-2) | **콘솔(2026-12-01 · 0131)** — 스크립트 `myr-talk.mjs` 는 지웠다 | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
-| 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | **콘솔(2026-12-02 · 0135 읽기 · 0136 확인 완료 · 다시 입력 요청)** — 스크립트 `myr-creators.mjs settle-*` 와 크리에이터 콘솔 `/api/ops/settle` 은 지웠다 · 정지 · 복구(5c)는 아직 `suspend` · `reactivate` · 계정 연결은 `account` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
+| 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | **콘솔(2026-12-02 · 0135 읽기 · 0136 확인 완료 · 다시 입력 요청 · 0137 정지 · 복구)** — 스크립트 `myr-creators.mjs settle-*` · `suspend` · `reactivate` 와 크리에이터 콘솔 `/api/ops/settle` 은 지웠다 · 계정 연결은 아직 `account` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
 | 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` | 회수 확인이 있어야 환불이 나간다 |
 | 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
 | 2 | 제조 원장(§10-1) | `myr-settle.mjs pending` · `mfg` · `mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held` | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
@@ -91,7 +91,7 @@
 - 초대: `myr_app_admin_invite_create` · `myr_app_admin_invite_list(state, limit)` · `myr_app_admin_invite_revoke`(0070) · 메일은 크리에이터 콘솔 `/api/ops/invites` 와 같은 템플릿.
 - **[초대 보내기] 완료(2026-12-01)** — 크리에이터 화면 머리 버튼 → `POST /api/invites`(운영자 세션 `apiOperator`) → `@sellery/myr-core/server/invite` `issueInvite`(크리에이터 콘솔 운영 API 와 같은 함수) · 링크는 크리에이터 콘솔 주소(`PUBLIC_MYR_INFLUENCER_URL` · 없으면 개발 localhost:5179 · 배포 myr-influencer.vercel.app) · `invited_by` = 세션 운영자 이메일 · 보낸 사람 `INVITER`("MYR 파트너팀") · 만료일 표시 `inviteValidity` — 둘 다 `@sellery/myr-core/invite-rules` 로 옮겨 두 콘솔이 같이 쓴다. 같은 이메일로 기다리는 초대가 있으면 서버(0070)대로 새 링크로 다시 보내고 이전 링크를 취소한다(창 안내 "전에 보낸 링크는 이제 쓸 수 없어요").
 - 남은 것: 목록 탭(대기 · 가입 완료 · 만료 · 취소 · 요청됨) · 줄 동작([다시 보내기] · [취소]) · 홈 "새 초대 요청" 카드 — 시안이 아직 없다(screens §5-1 "운영에 필요해지면 붙인다"). 그때까지 `myr-invites.mjs list` · `revoke` 와 크리에이터 콘솔 `/api/ops/invites` 를 남긴다.
-- **목록 · 상세 읽기 완료(2026-12-02 · 0135 · 작업 순서 5a)** — 목록(탭 전체 · 대기 · 정지 · 상태 칩 · 채널 · 상품 수 · 가입일) · 상세(기본 정보 · 사업자 · 정산 정보 · 토스 지급대행 · 상품 · 활동) · 홈 칩 · 메뉴 배지가 실데이터. 버튼은 서버 `can` 대로 보인다(확인 · 다시 입력 요청은 0136 · 정지 · 복구는 누르면 "다음 단계에서 붙어요").
+- **목록 · 상세 읽기 완료(2026-12-02 · 0135 · 작업 순서 5a)** — 목록(탭 전체 · 대기 · 정지 · 상태 칩 · 채널 · 상품 수 · 가입일) · 상세(기본 정보 · 사업자 · 정산 정보 · 토스 지급대행 · 상품 · 활동) · 홈 칩 · 메뉴 배지가 실데이터. 버튼은 서버 `can` 대로 보인다(확인 · 다시 입력 요청은 0136 · 정지 · 복구는 0137).
     - MYR 크리에이터 = `myr_seller_is_creator`(MYR 상품이 있거나 · 초대로 가입했거나 · MYR 사업자 정보를 낸 적이 있다) — `sellers` 는 셀러리와 같이 쓰는 표라 셀러리 인플루언서를 뺀다.
     - 판정: 대기 `myr_admin_creator_waiting`(정지가 아니고 확인 전이거나 토스로 지급 가능 전 `myr_toss_ready`) · 버튼 `myr_admin_creator_can`(5b · 5c RPC 허용도 이것으로) · 사업자 정보는 크리에이터 콘솔과 같은 응답 `myr_settle_info_json`(가림 · 토스 상태 · 크리에이터가 할 일 · 보류 이유) · 상품은 0129 상품 행.
     - 원문 [보기] — 연락처 · 사업자등록번호 · 정산 계좌를 한 칸씩 `myr_app_admin_creator_reveal` · 운영 처리 기록(0132 seller) `view_phone` · `view_biz_no` · `view_account` · 처리 이력에 보인다.
@@ -102,6 +102,15 @@
     - 운영 처리 기록(0132 seller) `settle_verify`(결과 상태) · `settle_reject`(사유) — 처리 이력은 운영 기록 한 줄(같은 시각의 자동 줄 `settle_checked` 를 뺀다). 크리에이터가 다시 저장해 확인 시각 · 사유가 비워져도 운영 기록으로 이전 반려가 남는다(0136 이전 스크립트 반려는 남지 않는다).
     - 토스 인증 대기 판정은 이름 붙은 함수 `myr_settle_toss_waiting`(상태 toss) 하나 — `myr_settle_toss_done` 도 이것을 쓴다.
     - "지급 건 N건이 지급 가능으로" 같은 결과 줄은 지급 단계(9)에서.
+- **정지 · 복구 완료(2026-12-02 · 0137 · 작업 순서 5c)** — 상세 [정지](사유 300자 · 운영만 봄 · 한 번 더 확인 [정말 정지하기]) · [복구](사유 없음 · 시안대로) 창 → `POST /api/creators/[id]/stop`(운영자 세션) → `myr_app_admin_creator_stop`.
+    - 허용 = 버튼(`myr_admin_creator_can` stop · restore · 아니면 `WRONG_STATUS`) · MYR 크리에이터가 아니면 `NOT_FOUND`(`sellers` 를 같이 쓰는 셀러리 인플루언서의 `active` 를 바꾸지 않는다).
+    - 효과는 새 판정 없이 `sellers.active` 하나 — 샵 노출 · 장바구니 · 결제(`myr_product_visible`) · 크리에이터 콘솔 `/suspended`(`sellerContext`) · 운영 콘솔 정지 탭.
+    - **정지 중에는 [확인 완료] · [다시 입력 요청]이 없다**(2026-12-02 결정 A — 홈 "확인 대기" 숫자 · 대기 탭이 정지를 빼므로 버튼 · RPC 허용 `myr_admin_creator_can` 도 맞춘다 · 확인 대기인 채 정지한 크리에이터의 지급은 복구 → 확인 뒤에 풀린다).
+    - 정지 중 CS 는 운영이 답한다(창 안내 그대로 · 2026-12-02 확인) — 배송은 지금 주문 상세 [송장 입력]으로 되고, 고객 문의 답변 · 교환 · 환불 처리는 CS 단계(작업 순서 6 · 7)에서 붙는다. 그 전에는 문의 답변 화면이 없고 교환 · 환불은 `myr-ops.mjs` 스크립트.
+    - **정지해도 정산 · 지급은 그대로 나간다**(2026-12-02 결정 — 번 돈 · 막을 땐 지급 단계의 지급 보류) · 이미 들어온 주문의 발송 · 환불도 그대로(운영이 챙긴다).
+    - 운영 처리 기록(0132 seller) `stop`(사유) · `restore` · 상세 머리 아래 정지 안내(언제 · 운영 · 사유 — `myr_admin_creator_stop_info` · 0137 이전 스크립트 정지는 "처리 기록이 없어요").
+    - 정지 판정은 `myr_seller_stopped` 하나(리뷰 2026-12-02) — `active` 를 직접 읽던 곳을 바꿨다: DB `myr_app_seller_save_product`(0137 다시 정의) · 크리에이터 콘솔 게이트 `sellerContext` · 비밀번호 재설정 · 스크립트 `myr-creators.mjs` · `myr-products.mjs`(TS 는 PostgREST 계산 칸 `stopped:myr_seller_stopped`). 검사: pgTAP 정지 규칙이 `and s.active` 모양도 · check-boundaries (h) 가 `seller.active` · `sellers` select 의 `active` 를 막는다.
+    - 알려 둔 것: 같은 `sellers` 행이 셀러리 인플루언서이기도 하면 셀러리 콘솔도 같이 막힌다(같은 `active` · 셀러리 코드는 지울 예정이라 따로 막지 않는다).
 - 사업자 · 정산 정보: `myr_app_admin_settle_info_check`(0085 · 0136 다시 정의 · 원문 목록 `myr_app_admin_settle_infos` 는 0136 에서 지웠다 — 원문은 [보기] + 열람 기록으로만) — 화면에 띄운 값의 제출 시각을 같이 보낸다(그사이 바뀌면 `STALE`). 확인 · 반려하면 트리거(`sellers_myr_payout_refresh` · 0102)가 그 크리에이터 지급 건을 다시 정한다.
 - 지급 이력: 지급 목록 읽기 RPC(§11 새) 를 크리에이터로 거른 것 + `myr_payout_logs`.
 - 새로 만들 것: 크리에이터 목록 · 상세 · 정지 RPC(셀러리 0022~ 파트너 관리 패턴) · 계정 연결(`myr-creators.mjs account` 대체).
