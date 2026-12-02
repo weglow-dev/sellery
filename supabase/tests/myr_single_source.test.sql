@@ -425,7 +425,7 @@ insert into _rules (label, pat, allowed) values
   ('승인 때 토스에 반영할 할 일이 남았나',        $p$myr_toss_todo\s+is\s+(not\s+)?null$p$,                           '{myr_seller_toss_todo_open}'),
   ('지금 바로 토스에 할 일(본인인증 전) — 마친 뒤는 운영 승인 때', $p$v_now\s*:=$p$,               '{myr_app_seller_settle_info_save}'),
   ('토스에 등록된 크리에이터(등록 전 · 거절 아님)',  $p$toss_seller_id\s+is\s+not\s+null\s+and\s+s\.toss_seller_status\s+is\s+not\s+null$p$, '{myr_toss_registered}'),
-  ('토스 인증 대기였는데 본인인증을 마침 → 확인 완료', $p$myr_settle_status\s*=\s*'toss'\s*,\s*false\)\s+and$p$,           '{myr_settle_toss_done}'),
+  ('토스 인증 대기(상태 toss) — 0136 에서 이름 붙인 함수로', $p$myr_settle_status\s*=\s*'toss'$p$,                                '{myr_settle_toss_waiting}'),
   ('확인 중 + 본인인증 마침 → 고칠 수 없음',           $p$myr_settle_reviewing\(s\)\s+and\s+public\.myr_toss_verified$p$,       '{myr_settle_edit_locked}'),
   ('사업자 · 정산 정보 확인 중(pending)인가',          $p$myr_settle_status\s*=\s*'pending'$p$,                               '{myr_settle_reviewing}'),
   ('승인 때 할 일이 다시 등록(register)인가',          $p$myr_toss_todo\s*=\s*'register'$p$,                                  '{myr_toss_todo_register}'),
@@ -513,7 +513,7 @@ insert into _rules (label, pat, allowed) values
   ('크리에이터 가입일(초대를 쓴 시각 · 없으면 행 만든 시각)', $p$coalesce\(\s*public\.myr_seller_invited_at\(\w+\)\s*,$p$,      '{myr_seller_joined_at}'),
   ('초대를 쓴 첫 시각(크리에이터의 초대 가입) — 초대 목록의 상태 거르기(myr_app_admin_invite_list)는 다른 판정', $p$seller_id\s*=\s*s\.id\s+and\s+public\.myr_invite_list_state$p$, '{myr_seller_invited_at}'),
   ('크리에이터 대기(확인 전이거나 토스로 지급 가능 전)', $p$myr_seller_settle_verified\([^)]*\)\s+and\s+public\.myr_toss_ready$p$,            '{myr_admin_creator_waiting}'),
-  ('운영 크리에이터 버튼(확인 · 다시 입력 요청 · 정지 · 복구)', $p$'restore'\s*,$p$,                                                    '{myr_admin_creator_can}'),
+  ('운영 크리에이터 버튼(확인 · 다시 입력 요청 · 정지 · 복구)', $p$'restore'\s*,\s*public\.myr_seller_stopped$p$,                                                    '{myr_admin_creator_can}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok

@@ -1,9 +1,10 @@
 /**
  * 크리에이터 사업자 · 정산 정보(서버 전용 · 0085) — 계정 · 운영자 id 는 호출자가 서버 세션에서 정해 넘긴다(결정 3).
- * 크리에이터에게는 가린 값만(사업자번호 ***-**-12345 · 계좌 뒤 4자리). 원문은 운영 확인용(adminSettleInfos)만.
+ * 크리에이터에게는 가린 값만(사업자번호 ***-**-12345 · 계좌 뒤 4자리). 운영 원문은 운영 콘솔 [보기] 한 칸씩 + 열람 기록(0135 · 원문 목록 RPC 는 0136 에서 지웠다).
  */
 import { settleInfoFromJson, type SettleInfo, type SettleSaveBody } from '../settle-info';
 import { admin } from './admin.server';
+import { tossPayoutsTestMode } from './toss-payouts.server';
 
 export type { SettleInfo } from '../settle-info';
 
@@ -37,47 +38,10 @@ export async function saveSettleInfoOfUser(userId: string, b: SettleSaveBody): P
 	if (!r?.ok || !info) return { ok: false, code: typeof r?.code === 'string' ? r.code : 'DB_ERROR' };
 	return { ok: true, recheck: r.recheck === true, tossAction: r.toss_action === 'register' || r.toss_action === 'update' ? r.toss_action : null, info };
 }
-
-/* ---------------- 운영(콘솔 전까지 myr-creators.mjs 가 같은 RPC 를 부른다) ---------------- */
-export type AdminSettleInfo = {
-	sellerId: string;
-	name: string;
-	handle: string;
-	status: string;
-	company: string | null;
-	ceo: string | null;
-	bizNo: string | null;
-	bank: string | null;
-	account: string | null;
-	holder: string | null;
-	taxEmail: string | null;
-	note: string | null;
-	submittedAt: string | null;
-	checkedAt: string | null;
-};
-export async function adminSettleInfos(status: string | null = 'pending'): Promise<AdminSettleInfo[]> {
-	const { data, error } = await admin().rpc('myr_app_admin_settle_infos', { p_status: status });
-	if (error) throw new Error(`myr_app_admin_settle_infos failed: ${error.message}`);
-	return (Array.isArray(data) ? data : []).map((r: Record<string, unknown>) => ({
-		sellerId: String(r.seller_id),
-		name: String(r.name ?? ''),
-		handle: String(r.handle ?? ''),
-		status: String(r.status ?? ''),
-		company: (r.company as string) ?? null,
-		ceo: (r.ceo as string) ?? null,
-		bizNo: (r.biz_no as string) ?? null,
-		bank: (r.bank as string) ?? null,
-		account: (r.account as string) ?? null,
-		holder: (r.holder as string) ?? null,
-		taxEmail: (r.tax_email as string) ?? null,
-		note: (r.note as string) ?? null,
-		submittedAt: (r.submitted_at as string) ?? null,
-		checkedAt: (r.checked_at as string) ?? null
-	}));
-}
-/** 운영 확인 · 다시 입력 요청 — submittedAt = 운영이 본 목록의 제출 시각(그사이 다시 저장됐으면 STALE) */
-export async function adminCheckSettleInfo(sellerId: string, decision: 'verify' | 'reject', submittedAt: string, note: string | null, adminId: string | null): Promise<{ ok: boolean; code?: string; status?: string }> {
-	const { data, error } = await admin().rpc('myr_app_admin_settle_info_check', { p_seller: sellerId, p_decision: decision, p_submitted_at: submittedAt, p_note: note, p_admin: adminId });
+/* ---------------- 운영(운영 콘솔 크리에이터 상세 · 0136) ---------------- */
+/** 운영 확인 · 다시 입력 요청 — submittedAt = 운영이 본 상세의 제출 시각(그사이 다시 저장됐으면 STALE) · 운영 콘솔은 다시 입력 요청에 쓴다(확인 완료는 토스 반영을 거치는 approveSettleInfo) */
+export async function adminCheckSettleInfo(sellerId: string, decision: 'verify' | 'reject', submittedAt: string, note: string | null, adminId: string | null, tossTest: boolean = tossPayoutsTestMode()): Promise<{ ok: boolean; code?: string; status?: string }> {
+	const { data, error } = await admin().rpc('myr_app_admin_settle_info_check', { p_seller: sellerId, p_decision: decision, p_submitted_at: submittedAt, p_note: note, p_admin: adminId, p_toss_test: tossTest });
 	if (error) return { ok: false, code: 'DB_ERROR' };
 	return data as { ok: boolean; code?: string; status?: string };
 }

@@ -7,8 +7,8 @@ select function_privs_are('public', 'myr_app_seller_settle_info_of_user', '{uuid
 select function_privs_are('public', 'myr_app_seller_settle_info_of_user', '{uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 settle_info_of_user 불가');
 select function_privs_are('public', 'myr_app_seller_settle_info_save', '{uuid,text,text,text,text,text,text,text,boolean}'::text[], 'anon', '{}'::text[], 'anon 은 settle_info_save 불가');
 select function_privs_are('public', 'myr_app_seller_settle_info_save', '{uuid,text,text,text,text,text,text,text,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 settle_info_save 불가');
-select function_privs_are('public', 'myr_app_admin_settle_infos', '{text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_settle_infos 불가');
-select function_privs_are('public', 'myr_app_admin_settle_info_check', '{uuid,text,timestamptz,text,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_settle_info_check 불가');
+select hasnt_function('public', 'myr_app_admin_settle_infos', array['text'], '원문 목록 RPC 는 지웠다(0136 — 원문은 [보기] + 열람 기록으로만)');
+select function_privs_are('public', 'myr_app_admin_settle_info_check', '{uuid,text,timestamptz,text,uuid,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_settle_info_check 불가');
 select function_privs_are('public', 'myr_app_seller_settle_info_save', '{uuid,text,text,text,text,text,text,text,boolean}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 settle_info_save 가능');
 
 -- ---------- 사업자번호 체크섬 ----------
@@ -52,7 +52,7 @@ select is((select jsonb_build_object('biz', biz_no, 'type', settle_type, 'acc', 
   '{"biz": "1248100998", "acc": "110123456789", "type": "biz"}'::jsonb, '원문은 숫자만 저장 · settle_type biz');
 select ok(not (public.myr_app_seller_settle_info_of_user((select id from u))::text ~ '110123456789|1248100998'), '크리에이터 응답에 계좌 · 사업자번호 원문 없음');
 select is(pg_temp.save('(주) 민지 랩', '김민지', '124-81-00998', '국민', '987654321012', '민지랩') #>> '{info,holder}', '민지랩', '사업자 계좌(예금주 = 상호 · (주) · 공백 무시)');
-select is((select e ->> 'biz_no' from jsonb_array_elements(public.myr_app_admin_settle_infos('pending')) e where e ->> 'handle' = '@pgtap.settle'), null, '토스 인증 대기는 운영 확인 목록에 안 잡힌다(0124)');
+select is(public.myr_settle_reviewing((select s from public.sellers s where s.id = '00000000-0000-4000-8000-000000000e11')), false, '토스 인증 대기는 운영 확인 대기가 아니다(0124 · 홈 숫자 · 대기 판정이 쓰는 함수)');
 -- 0124: 본인인증을 마치면 운영 확인 없이 확인 완료(트리거) — 그 뒤의 변경부터 운영이 확인한다
 update public.sellers set toss_seller_id = 'seller_e11', toss_seller_status = 'APPROVED' where id = '00000000-0000-4000-8000-000000000e11';
 select is((select myr_settle_status from public.sellers where id = '00000000-0000-4000-8000-000000000e11'), 'verified', '본인인증을 마치면 사업자 · 정산 정보 확인 완료(운영 확인 없이)');
@@ -67,7 +67,7 @@ select is(public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-000000
 select is(public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-000000000e11', 'verify', now() - interval '1 hour') ->> 'code', 'STALE', '운영이 본 뒤 다시 저장됐으면 STALE(보지 않은 값을 확인하지 않게)');
 select is(public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-000000000e11', 'verify', null) ->> 'code', 'STALE', '제출 시각 없이 확인하면 STALE');
 select is(pg_temp.chk('reject', '  ') ->> 'code', 'NOTE_REQUIRED', '다시 입력 요청은 사유 필수');
-select is((select e ->> 'biz_no' from jsonb_array_elements(public.myr_app_admin_settle_infos('pending')) e where e ->> 'handle' = '@pgtap.settle'), '1248100998', '운영 목록은 원문(확인용)');
+select is(public.myr_app_admin_creator_reveal('00000000-0000-4000-8000-000000000e11', 'biz_no', null) ->> 'value', '1248100998', '운영 원문은 [보기] 한 칸씩(0135 · 열람 기록)');
 select is(public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-000000000e11', 'verify', (select myr_settle_submitted_at from public.sellers where id = '00000000-0000-4000-8000-000000000e11'), null, '00000000-0000-4000-8000-000000000e01') ->> 'status', 'verified', '확인 완료(본 값 그대로)');
 select is(pg_temp.chk('verify') ->> 'code', 'NOT_PENDING', '확인 중이 아니면 NOT_PENDING');
 

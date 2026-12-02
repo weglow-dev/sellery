@@ -29,8 +29,8 @@ select is(array[public.myr_toss_todo_merge(null, null), public.myr_toss_todo_mer
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values ('00000000-0000-4000-8000-0000000f24c1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pgtap-tl1@myr.test', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now()),
        ('00000000-0000-4000-8000-0000000f24c5', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pgtap-tl5@myr.test', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now());
-insert into public.sellers (id, name, handle, platform, active, user_id, myr_settle_status, biz_no, tax_info, bank_info, settle_phone)
-values ('00000000-0000-4000-8000-0000000f2401', '토스 연결 1', '@pgtap.tl1', 'instagram', true, '00000000-0000-4000-8000-0000000f24c1', 'pending', '1230145670',
+insert into public.sellers (id, name, handle, platform, active, user_id, myr_settle_status, myr_settle_submitted_at, biz_no, tax_info, bank_info, settle_phone)
+values ('00000000-0000-4000-8000-0000000f2401', '토스 연결 1', '@pgtap.tl1', 'instagram', true, '00000000-0000-4000-8000-0000000f24c1', 'pending', now() - interval '1 hour', '1230145670',
         '{"company": "민지랩", "ceo": "김민지"}', '{"bank": "신한은행", "account": "110123456789", "holder": "김민지"}', '01012345678');
 insert into public.sellers (id, name, handle, platform, active, toss_seller_id, toss_seller_status)
 values ('00000000-0000-4000-8000-0000000f2402', '셀러리 파트너', '@pgtap.tl2', 'instagram', true, 'seller_sellery_only', 'APPROVED');
@@ -51,9 +51,9 @@ select is((select r -> 'input' from _b),
                              'bank', jsonb_build_object('bank', '신한은행', 'account', '110123456789', 'holder', '김민지')),
           '등록 재료 — 사업자 종류는 서버 판정(0121) · 이메일 · 계좌 원문');
 select is((select count(*)::int from public.sensitive_access_log where seller_id = '00000000-0000-4000-8000-0000000f2401' and field = 'bank_info' and actor = 'myr-toss'), 1, '계좌 원문 열람 기록');
--- 이메일 — 크리에이터 이메일이 없으면 계정 이메일 · 정보 응답 · 운영 목록 · 등록 재료가 같은 함수(myr_seller_tax_email)
+-- 이메일 — 크리에이터 이메일이 없으면 계정 이메일 · 정보 응답 · 운영 상세 · 등록 재료가 같은 함수(myr_seller_tax_email)
 select is(array[public.myr_seller_tax_email(pg_temp.k1()), public.myr_settle_info_json(pg_temp.k1()) ->> 'tax_email',
-                (select e ->> 'tax_email' from jsonb_array_elements(public.myr_app_admin_settle_infos('pending')) e where e ->> 'seller_id' = '00000000-0000-4000-8000-0000000f2401')],
+                public.myr_app_admin_creator('00000000-0000-4000-8000-0000000f2401') #>> '{settle,tax_email}'],
           array['pgtap-tl1@myr.test', 'pgtap-tl1@myr.test', 'pgtap-tl1@myr.test'], '이메일 — 계정 이메일 · 세 곳이 같은 값');
 update public.sellers set email = 'biz@minji.test' where id = '00000000-0000-4000-8000-0000000f2401';
 select is(public.myr_settle_info_json(pg_temp.k1()) ->> 'tax_email', 'biz@minji.test', '크리에이터 이메일이 있으면 그 값');
@@ -108,7 +108,7 @@ create function pg_temp.save5(acct text, biz text, phone text default '010555566
   $$ select public.myr_app_seller_settle_info_save('00000000-0000-4000-8000-0000000f24c5', '테스트랩', '김연결', biz, '신한은행', acct, '김연결', phone, true) - array['info', 'ok'] $$;
 create function pg_temp.begin5(a text) returns jsonb language sql as $$ select public.myr_app_seller_toss_begin('00000000-0000-4000-8000-0000000f2405', a) $$;
 create function pg_temp.check5(d text, note text default null) returns jsonb language sql as
-  $$ select public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-0000000f2405', d, (pg_temp.k5()).myr_settle_submitted_at, note, null) $$;
+  $$ select public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-0000000f2405', d, (pg_temp.k5()).myr_settle_submitted_at, note, null, true) $$;  -- 시범운영 운영자(테스트 키 · 0136)
 select is(pg_temp.save5('110555000001', '1230145670'), '{"recheck": false, "toss_action": "register", "toss_todo": null}'::jsonb, '처음 저장(토스 등록 전) — 지금 바로 등록 · 운영 재확인 없음 · 승인 때 할 일 없음');
 select is((pg_temp.k5()).myr_settle_status, 'toss', '본인인증 전 — 토스 인증 대기(운영 확인 목록에 안 잡힌다)');
 create temp table _r1 as select pg_temp.begin5('register') as b;  -- 처음 등록 → 응답 결과 불명(첫 등록이라 forget 없음 · 아무것도 적지 않음)
@@ -172,8 +172,8 @@ select is(pg_temp.begin5((pg_temp.k5()).myr_toss_todo) - array['input', 'ref'], 
 select is(public.myr_app_seller_toss_forget('00000000-0000-4000-8000-0000000f2405', 'seller_k5_c') ->> 'changed', 'true', 'forget — 이전 셀러면 비운다');
 select is(array[(pg_temp.k5()).toss_seller_id, (pg_temp.k5()).toss_seller_status, (pg_temp.k5()).myr_toss_todo], array[null, null, 'update'], 'id · 상태만 비우고 할 일은 건드리지 않는다');
 
--- ---------- 운영 목록 ----------
-select is((select e ->> 'toss_todo' from jsonb_array_elements(public.myr_app_admin_settle_infos(null)) e where e ->> 'seller_id' = '00000000-0000-4000-8000-0000000f2405'), 'update', '운영 목록에 승인 때 토스에 반영할 할 일');
+-- ---------- 운영 확인 — 승인 때 토스에 반영할 할 일 ----------
+select ok(public.myr_seller_toss_todo_open(pg_temp.k5()), '승인 때 토스에 반영할 할 일이 남았다(확인 RPC TOSS_PENDING 판정 · approveSettleInfo 가 토스에 반영)');
 
 -- ---------- 2026-11-20: 인증 뒤 수정을 토스가 거절 — 인증은 그대로 · 잠금 유지 · 운영 확인 완료는 TOSS_REJECTED · 다시 입력 요청 → 고치면 셀러 수정 ----------
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
@@ -185,7 +185,7 @@ create function pg_temp.k6() returns public.sellers language sql as $$ select * 
 create function pg_temp.save6(acct text) returns jsonb language sql as
   $$ select public.myr_app_seller_settle_info_save('00000000-0000-4000-8000-0000000f24c6', '육랩', '김육', null, '신한은행', acct, '김육', '01066660000', true) - array['info', 'ok'] $$;
 create function pg_temp.check6(d text, note text default null) returns jsonb language sql as
-  $$ select public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-0000000f2406', d, (pg_temp.k6()).myr_settle_submitted_at, note, null) $$;
+  $$ select public.myr_app_admin_settle_info_check('00000000-0000-4000-8000-0000000f2406', d, (pg_temp.k6()).myr_settle_submitted_at, note, null, true) $$;  -- 시범운영 운영자(테스트 키 · 0136)
 select is(pg_temp.save6('110666000002'), '{"recheck": true, "toss_action": null, "toss_todo": "update"}'::jsonb, 'K6 인증 뒤 계좌 변경 — 승인 때 셀러 수정');
 select is(public.myr_app_seller_toss_begin('00000000-0000-4000-8000-0000000f2406', 'update') ->> 'action', 'update', 'K6 승인 — 셀러 수정');
 select is(public.myr_app_seller_toss_record('00000000-0000-4000-8000-0000000f2406', 'seller_k6', null, '{"code": "INVALID_ACCOUNT", "field": "account"}'::jsonb, true) ->> 'done', 'true', 'K6 토스가 계좌를 거절 — 크리에이터 정보 오류라 할 일은 비움');

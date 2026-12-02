@@ -4,10 +4,10 @@ begin;
 select plan(42);
 
 -- 권한 — service_role 만
-select function_privs_are('public', 'myr_app_admin_creators', '{text}'::text[], 'anon', '{}'::text[], 'anon 은 admin_creators 불가');
-select function_privs_are('public', 'myr_app_admin_creators', '{text}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 admin_creators 불가');
-select function_privs_are('public', 'myr_app_admin_creators', '{text}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 admin_creators 가능');
-select function_privs_are('public', 'myr_app_admin_creator', '{uuid,timestamptz}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_creator 불가');
+select function_privs_are('public', 'myr_app_admin_creators', '{text,boolean}'::text[], 'anon', '{}'::text[], 'anon 은 admin_creators 불가');
+select function_privs_are('public', 'myr_app_admin_creators', '{text,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 admin_creators 불가');
+select function_privs_are('public', 'myr_app_admin_creators', '{text,boolean}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 admin_creators 가능');
+select function_privs_are('public', 'myr_app_admin_creator', '{uuid,timestamptz,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_creator 불가');
 select function_privs_are('public', 'myr_app_admin_creator_reveal', '{uuid,text,uuid}'::text[], 'anon', '{}'::text[], 'anon 은 creator_reveal 불가');
 select function_privs_are('public', 'myr_app_admin_creator_reveal', '{uuid,text,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 creator_reveal 불가');
 select function_privs_are('public', 'myr_app_admin_creator_reveal', '{uuid,text,uuid}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 creator_reveal 가능');
@@ -25,6 +25,7 @@ values ('00000000-0000-4000-8000-0000000017e1', '상품만', '@pgtap.crp', 'inst
        ('00000000-0000-4000-8000-0000000017e5', '토스대기', '@pgtap.crt', 'instagram', true, null, '1231231207', '{"company":"토스상호","ceo":"이토스"}', '{"bank":"신한은행","account":"110999888777","holder":"토스상호"}', 'verified', now() - interval '5 days', now() - interval '4 days', 'ts_t', 'APPROVAL_REQUIRED', now() - interval '6 days'),
        ('00000000-0000-4000-8000-0000000017e6', '정지됨', '@pgtap.crx', 'instagram', false, null, null, '{}', '{}', 'none', null, null, null, null, now() - interval '40 days'),
        ('00000000-0000-4000-8000-0000000017e7', '셀러리인플', '@pgtap.crs', 'instagram', true, null, null, '{}', '{}', 'none', null, null, null, null, now() - interval '50 days');
+update public.sellers set settle_phone = '01077778888' where handle = '@pgtap.crw';  -- 대표자 휴대폰(0121) — 상세 응답에 원문이 실리지 않아야 한다
 insert into public.myr_products (id, code, seller_id, category, name, price, stock, status, icon)
 values ('00000000-0000-4000-8000-0000000017f1', 'pgtap-cr-a', '00000000-0000-4000-8000-0000000017e1', 'diet', '판매 중 젤리', 30000, 10, 'listed', 'grape'),
        ('00000000-0000-4000-8000-0000000017f2', 'pgtap-cr-b', '00000000-0000-4000-8000-0000000017e1', 'diet', '임시저장 스틱', 30000, 0, 'draft', 'lemon'),
@@ -55,7 +56,7 @@ select is((select jsonb_object_agg(handle, public.myr_admin_creator_waiting(s)) 
           '{"@pgtap.cri": true, "@pgtap.crp": true, "@pgtap.crt": true, "@pgtap.crv": false, "@pgtap.crw": true, "@pgtap.crx": false}'::jsonb,
           '대기 — 확인 전(미입력 · 확인 대기) · 토스 본인인증 전 · 정지와 지급 가능은 아님');
 select is(pg_temp.con('@pgtap.crw') -> 'can', '{"stop": true, "reject": true, "verify": true, "restore": false}'::jsonb, '확인 대기 — 확인 완료 · 다시 입력 요청 · 정지');
-select is(pg_temp.con('@pgtap.crv') -> 'can', '{"stop": true, "reject": false, "verify": false, "restore": false}'::jsonb, '확인 완료 — 정지만');
+select is(pg_temp.con('@pgtap.crv') -> 'can', '{"stop": true, "reject": true, "verify": false, "restore": false}'::jsonb, '확인 완료 — 다시 입력 요청(0136) · 정지');
 select is(pg_temp.con('@pgtap.crx') -> 'can', '{"stop": false, "reject": false, "verify": false, "restore": true}'::jsonb, '정지 — 복구만');
 select is(jsonb_build_array(pg_temp.con('@pgtap.crt') -> 'toss', pg_temp.con('@pgtap.crt') -> 'toss_ask', pg_temp.con('@pgtap.crv') -> 'toss', pg_temp.con('@pgtap.crv') -> 'toss_ready'),
           '["wait", "auth", "approved", true]'::jsonb, '토스 카드 상태 · 크리에이터가 할 일(기존 0124 판정 그대로)');
@@ -79,11 +80,11 @@ select is((select jsonb_agg(e ->> 'handle') from jsonb_array_elements(public.myr
 -- 상세
 select is(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e7'), '{"ok": false, "code": "NOT_FOUND"}'::jsonb, '셀러리 인플루언서 — NOT_FOUND');
 select is(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017ff'), '{"ok": false, "code": "NOT_FOUND"}'::jsonb, '없는 크리에이터 NOT_FOUND');
-select is(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e3') -> 'settle', (select public.myr_settle_info_json(s) from public.sellers s where s.handle = '@pgtap.crw'),
-          '사업자 정보 — 크리에이터 콘솔과 같은 응답(myr_settle_info_json)');
+select is(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e3') -> 'settle', (select public.myr_settle_info_json(s) - 'ceo_phone' from public.sellers s where s.handle = '@pgtap.crw'),
+          '사업자 정보 — 크리에이터 콘솔과 같은 응답(myr_settle_info_json) · 대표자 휴대폰 원문만 뺀다(0136)');
 select is((select jsonb_build_array(d -> 'settle' ->> 'biz_no_masked', d -> 'settle' ->> 'account_masked', d ->> 'phone') from (select public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e3') as d) x),
           '["***-**-31207", "****9012", "010-****-4444"]'::jsonb, '상세는 가린 값만');
-select ok(not (public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e3')::text ~ '123456789012|1231231207|01033334444'), '원문은 상세 응답 어디에도 없다');
+select ok(not (public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e3')::text ~ '123456789012|1231231207|01033334444|01077778888'), '원문은 상세 응답 어디에도 없다(대표자 휴대폰 포함 · 0136)');
 select is((select jsonb_agg(p ->> 'name' order by p ->> 'name') from jsonb_array_elements(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e1') -> 'products') p),
           '["임시저장 스틱", "판매 중 젤리"]'::jsonb, '상품 — 0129 상품 행');
 select is((select jsonb_agg(e ->> 'action') from jsonb_array_elements(public.myr_app_admin_creator('00000000-0000-4000-8000-0000000017e4') -> 'log') e),

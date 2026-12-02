@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { accountLine, creatorDetailView, CREATOR_NOT_YET, type RevealKind } from '$lib/creator-view';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { accountLine, creatorDetailView, CREATOR_NOT_YET, SETTLE_NOTE_MAX, settleCheckMessage, settleDoneText, settleNoteError, type RevealKind } from '$lib/creator-view';
 	import { app } from '$lib/state.svelte';
+	import { TEXTAREA } from '$lib/ui';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Chip from '$lib/components/Chip.svelte';
 	import DetailCard from '$lib/components/DetailCard.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import InfoRow from '$lib/components/InfoRow.svelte';
 	import MaskValue from '$lib/components/MaskValue.svelte';
+	import Modal from '$lib/components/Modal.svelte';
 	import Note from '$lib/components/Note.svelte';
 	import PanelBtn from '$lib/components/PanelBtn.svelte';
 	import Timeline from '$lib/components/Timeline.svelte';
@@ -15,12 +17,40 @@
 	/** 크리에이터 상세 — docs/myr-admin-screens.md §5-3 (시안 "MYR Admin PC" · "MYR Admin" 크리에이터 상세 · 2026-11-25).
 	 *  머리(뒤로 · 아바타 · 이름 · 활성/정지 · 사업자 정보 · 토스 칩) · 왼쪽 기본 정보 · 사업자 · 정산 정보 · 토스 지급대행 · 상품 · 활동
 	 *  / 오른쪽(판매 중 상품 · 안내 · [다시 입력 요청] [확인 완료] · [파트너팀 톡 열기] · [정지]/[복구]).
-	 *  읽기는 실데이터(0135 myr_app_admin_creator · 글자는 lib/creator-view.ts) · 버튼은 서버 can 그대로 — 확인 · 다시 입력 요청(5b) · 정지 · 복구(5c)는 다음 단계.
+	 *  읽기는 실데이터(0135 myr_app_admin_creator · 글자는 lib/creator-view.ts) · 버튼은 서버 can 그대로.
+	 *  [확인 완료] · [다시 입력 요청](사유) 창 → 0136 /api/creators/[id]/settle(화면에 띄운 제출 시각을 같이 · 성공하면 다시 읽는다) · 정지 · 복구(5c)는 다음 단계.
 	 *  지급 이력은 지급 단계에서 · 추가 인증 안내는 정해지면. 연락처 · 사업자등록번호 · 정산 계좌 [보기]는 서버가 열람 기록을 남긴다 */
 	let { data } = $props();
 	const v = $derived(data.detail ? creatorDetailView(data.detail) : null);
 	let armed = $state(false);
 	const soon = () => app.showToast(CREATOR_NOT_YET);
+
+	/** 확인 완료 · 다시 입력 요청 창 — 서버(0136)가 허용 · 제출 시각 · 사유를 최종 판정 · 거절이면 창 안에 문구 */
+	let settleModal = $state<'verify' | 'reject' | null>(null);
+	let note = $state('');
+	const openSettle = (m: 'verify' | 'reject') => () => ((note = ''), (settleModal = m));
+	async function saveSettle(): Promise<string | void> {
+		if (!v || !settleModal) return;
+		if (settleModal === 'reject') {
+			const bad = settleNoteError(note);
+			if (bad) return bad;
+		}
+		let r: { ok: boolean; code?: string; message?: string; status?: string; toss?: string };
+		try {
+			const res = await fetch(`/api/creators/${v.id}/settle`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ decision: settleModal, at: v.settle.at, note: settleModal === 'reject' ? note : undefined })
+			});
+			r = await res.json();
+		} catch {
+			return settleCheckMessage(undefined);
+		}
+		if (!r.ok) return r.message ?? settleCheckMessage(r.code);
+		settleModal = null;
+		app.showToast(settleDoneText(r));
+		await invalidateAll();
+	}
 
 	/** 원문 한 칸 — [보기] 때 서버에서(열람 기록 한 줄) */
 	const reveal = (kind: RevealKind) => async (): Promise<string | null> => {
@@ -46,10 +76,12 @@
 </script>
 
 {#snippet verifyRow(sm: boolean)}
-	<div class="flex gap-2">
-		<PanelBtn {sm} tone="line" onclick={soon}>다시 입력 요청</PanelBtn>
-		<PanelBtn {sm} tone="primary" onclick={soon}>확인 완료</PanelBtn>
-	</div>
+	{#if v}
+		<div class="flex gap-2">
+			{#if v.can.reject}<PanelBtn {sm} tone="line" onclick={openSettle('reject')}>다시 입력 요청</PanelBtn>{/if}
+			{#if v.can.verify}<PanelBtn {sm} tone="primary" onclick={openSettle('verify')}>확인 완료</PanelBtn>{/if}
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet manage(sm: boolean)}
@@ -94,7 +126,7 @@
 			<div class="flex min-w-0 flex-col gap-3 lg:gap-3.5">
 				<!-- 모바일 — 안내 · 확인 버튼이 위 -->
 				{#if v.sideNote}<div class="lg:hidden"><Note text={v.sideNote} /></div>{/if}
-				{#if v.can.verify}<div class="flex flex-col gap-2 lg:hidden">{@render verifyRow(false)}</div>{/if}
+				{#if v.can.verify || v.can.reject}<div class="flex flex-col gap-2 lg:hidden">{@render verifyRow(false)}</div>{/if}
 
 				<DetailCard title="기본 정보">
 					<InfoRow k="활동명">{v.basic.name}</InfoRow>
@@ -163,10 +195,18 @@
 				<div><InfoRow k="판매 중 상품">{v.liveText.replace('판매 중 상품 ', '')}</InfoRow></div>
 				{#if v.sideNote}<Note text={v.sideNote} />{/if}
 				<div class="flex flex-col gap-2">
-					{#if v.can.verify}{@render verifyRow(false)}{/if}
+					{#if v.can.verify || v.can.reject}{@render verifyRow(false)}{/if}
 					{@render manage(false)}
 				</div>
 			</aside>
 		</div>
 	</div>
+
+	{#if settleModal === 'verify'}
+		<Modal title="사업자 정보 확인 완료" desc="{v.name} · {v.biz.info?.firm ?? '—'}" info={v.settle.verifyInfo} ok="확인 완료" onok={saveSettle} onclose={() => (settleModal = null)} />
+	{:else if settleModal === 'reject'}
+		<Modal title="다시 입력 요청" desc="크리에이터가 고칠 내용을 적어 주세요" info={v.settle.rejectInfo} ok="요청 보내기" disabled={!note.trim()} onok={saveSettle} onclose={() => (settleModal = null)}>
+			<textarea bind:value={note} maxlength={SETTLE_NOTE_MAX} rows="4" class={TEXTAREA} placeholder="예: 예금주를 사업자 명의로 바꿔 주세요" aria-label="다시 입력 요청 사유"></textarea>
+		</Modal>
+	{/if}
 {/if}
