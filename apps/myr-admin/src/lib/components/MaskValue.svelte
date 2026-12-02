@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { app } from '$lib/state.svelte';
 
-	/** 민감 정보 — 가린 값 + [보기] (§1-2). 보면 원문을 6초 보여 주고 "열람 기록이 남아요" 토스트 · [가리기]로 바로 가린다.
-	 *  실데이터 화면은 raw 대신 reveal 을 넘긴다 — [보기]를 누를 때 서버에서 원문을 받는다(서버가 열람 기록을 남긴다 · 응답에는 가린 값만) */
+	/** 민감 정보 — 가린 값 + [보기] (§1-2). 보면 원문을 6초 보여 주고 · [가리기]로 바로 가린다(안내 토스트 없음 · 2026-12-02).
+	 *  실데이터 화면은 raw 대신 reveal 을 넘긴다 — [보기]를 누를 때 서버에서 원문을 받는다(서버가 열람 기록을 남긴다 · 처리 이력에 보인다 · 응답에는 가린 값만) */
 	let { masked, raw, reveal, what = '값' }: { masked: string; raw?: string; reveal?: () => Promise<string | null>; what?: string } = $props();
 	let on = $state(false);
 	let busy = $state(false);
@@ -25,7 +25,6 @@
 			if (got === null) return app.showToast(`${what}을 불러오지 못했어요`, 'error');
 		}
 		on = true;
-		app.showToast('열람 기록이 남아요');
 		timer = setTimeout(() => (on = false), 6000);
 	}
 </script>

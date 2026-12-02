@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountLine, creatorCountsFromJson, creatorDetailView, creatorListView, creatorLogText, creatorLogView, type AdminCreatorConsole, type AdminCreatorDetail, type AdminCreatorRow, type AdminCreatorSettle } from '../lib/creator-view';
+import { accountLine, creatorCountsFromJson, creatorDetailView, creatorListView, creatorLogText, creatorLogView, SETTLE_NOTE_MAX, settleCheckMessage, settleDoneText, settleNoteError, type AdminCreatorConsole, type AdminCreatorDetail, type AdminCreatorRow, type AdminCreatorSettle } from '../lib/creator-view';
 
 const con = (x: Partial<AdminCreatorConsole> = {}): AdminCreatorConsole => ({
 	waiting: true, stopped: false, settle: 'pending', toss: 'none', toss_ask: null, toss_ready: false, reauth: false, live: 2, total: 3,
@@ -108,5 +108,43 @@ describe('처리 이력 · 숫자', () => {
 	it('홈 숫자', () => {
 		expect(creatorCountsFromJson({ settle_wait: 2, toss_wait: 1, invite_ask: 3 })).toEqual({ settleWait: 2, tossWait: 1, inviteAsk: 3 });
 		expect(creatorCountsFromJson(null)).toBeNull();
+	});
+});
+
+describe('확인 완료 · 다시 입력 요청 창(0136)', () => {
+	it('보낼 제출 시각 = 화면에 띄운 서버 값', () => {
+		expect(creatorDetailView(detail(row())).settle.at).toBe('2026-11-20T05:10:00Z');
+	});
+	it('확인 창 안내 — 기본 · 재인증 · 토스 인증 대기(시범운영)', () => {
+		expect(creatorDetailView(detail(row())).settle.verifyInfo).toBe('확인하면 사업자 정보 때문에 걸린 지급 보류가 풀려요');
+		expect(creatorDetailView(detail(row({ console: con({ reauth: true }) }))).settle.verifyInfo).toContain('토스에 다시 등록되고');
+		expect(creatorDetailView(detail(row({ console: con({ settle: 'toss' }) }), { status: 'toss' })).settle.verifyInfo).toContain('시범운영(테스트 키)');
+		expect(creatorDetailView(detail(row())).settle.rejectInfo).toContain('사유가 보이고');
+	});
+	it('사유 — 입력 형식만(있음 · 300자)', () => {
+		expect(settleNoteError('  ')).toBe('사유를 적어 주세요');
+		expect(settleNoteError('예금주를 바꿔 주세요')).toBeNull();
+		expect(settleNoteError('가'.repeat(SETTLE_NOTE_MAX))).toBeNull();
+		expect(settleNoteError('가'.repeat(SETTLE_NOTE_MAX + 1))).toBe('사유는 300자까지 쓸 수 있어요');
+	});
+	it('거절 코드 → 창 안 문구 · 모르는 코드는 다시 시도', () => {
+		expect(settleCheckMessage('STALE')).toContain('다시 냈어요');
+		expect(settleCheckMessage('TOSS_REJECTED')).toContain('[다시 입력 요청]');
+		expect(settleCheckMessage('TOSS_FAILED')).toContain('확인하지 않았어요');
+		expect(settleCheckMessage('NOT_PENDING')).toContain('새로고침');
+		expect(settleCheckMessage('WHAT')).toBe('잠시 후 다시 시도해주세요');
+		expect(settleCheckMessage(undefined)).toBe('잠시 후 다시 시도해주세요');
+	});
+	it('처리 뒤 토스트 — 결과 상태 · 토스 반영', () => {
+		expect(settleDoneText({ status: 'verified', toss: 'none' })).toBe('사업자 정보를 확인 완료했어요');
+		expect(settleDoneText({ status: 'verified', toss: 'synced' })).toBe('사업자 정보를 확인 완료했어요 · 토스에 바뀐 정보를 반영했어요');
+		expect(settleDoneText({ status: 'toss', toss: 'none' })).toContain('토스 본인인증을 마치면');
+		expect(settleDoneText({ status: 'rejected', toss: 'none' })).toBe('다시 입력 요청을 보냈어요');
+	});
+	it('처리 이력 — 운영 기록 줄(확인 결과 · 사유)', () => {
+		expect(creatorLogText({ action: 'settle_verify', detail: { status: 'verified' } })).toBe('사업자 정보 확인 완료');
+		expect(creatorLogText({ action: 'settle_verify', detail: { status: 'toss' } })).toBe('사업자 정보 확인 완료 · 토스 인증 대기');
+		expect(creatorLogText({ action: 'settle_reject', detail: { note: '예금주가 달라요' } })).toBe('사업자 정보 다시 입력 요청 | 예금주가 달라요');
+		expect(creatorLogText({ action: 'settle_reject', detail: {} })).toBe('사업자 정보 다시 입력 요청');
 	});
 });

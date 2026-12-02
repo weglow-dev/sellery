@@ -1,5 +1,6 @@
 /**
- * 운영 콘솔 크리에이터 화면 — 서버 응답(0135 `myr_app_admin_creators` · `myr_app_admin_creator`)을 화면 모양으로(목록 · 상세 · 처리 이력).
+ * 운영 콘솔 크리에이터 화면 — 서버 응답(0135 `myr_app_admin_creators` · `myr_app_admin_creator`)을 화면 모양으로(목록 · 상세 · 처리 이력)
+ * · 사업자 정보 확인 완료 · 다시 입력 요청 창 글자(0136 `/api/creators/[id]/settle`).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/creator-view.test.ts`.
  * 판정(대기 · 정지 · 사업자 정보 상태 · 토스 카드 상태 · 크리에이터가 할 일 · 상품 수 · 버튼 · 가림)은 서버 `console` · `settle` 값을 그대로 쓰고,
  * 여기서는 글자 · 칩만 고른다(백엔드 원칙 1). 사업자 · 정산 정보는 크리에이터 콘솔과 같은 응답(myr_settle_info_json).
@@ -33,7 +34,7 @@ export type AdminCreatorConsole = {
 	reauth: boolean;
 	live: number;
 	total: number;
-	/** 버튼 — 5b(확인 · 다시 입력 요청) · 5c(정지 · 복구) RPC 허용도 같은 함수(myr_admin_creator_can) */
+	/** 버튼 — 확인 · 다시 입력 요청(0136 · 토스 인증 대기 확인은 지급대행 테스트 키일 때만) · 정지 · 복구(5c). RPC 허용도 같은 함수(myr_admin_creator_can) */
 	can: { verify: boolean; reject: boolean; stop: boolean; restore: boolean };
 };
 /** 0135 myr_admin_creator_row */
@@ -66,7 +67,7 @@ export type AdminCreatorSettle = {
 	checked_at: string | null;
 	hold: { code: string; label: string } | null;
 };
-export type AdminCreatorLog = { at: string; by: 'auto' | 'operator'; action: string; detail: { status?: SettleStatus } };
+export type AdminCreatorLog = { at: string; by: 'auto' | 'operator'; action: string; detail: { status?: SettleStatus; note?: string } };
 export type AdminCreatorDetail = {
 	row: AdminCreatorRow;
 	settle: AdminCreatorSettle;
@@ -219,6 +220,8 @@ export function creatorDetailView(d: AdminCreatorDetail) {
 		activity: creatorLogView(d.log),
 		sideNote: SIDE_NOTE[s.status] ?? null,
 		can: k.can,
+		/** 확인 · 다시 입력 요청 창 — 화면에 띄운 제출 시각을 같이 보낸다(그사이 다시 냈으면 STALE) */
+		settle: { at: s.submitted_at, verifyInfo: VERIFY_INFO[s.status]?.(k) ?? VERIFY_INFO_DEFAULT, rejectInfo: REJECT_INFO },
 		stopNote: '정지하면 크리에이터의 판매 중인 상품이 모두 내려가고, 로그인할 수 없어요',
 		talkHref: `/talk?cr=${r.id}`
 	};
@@ -234,6 +237,8 @@ const CHECKED: Record<SettleStatus, string> = {
 	pending: '사업자 정보 확인',
 	none: '사업자 정보 확인'
 };
+/** 처리 이력 — 운영이 확인한 줄(0136 settle_verify · 결과 상태: 확인 완료 · 토스 인증 대기) */
+const VERIFIED_LOG: Record<SettleStatus, string> = { ...CHECKED, pending: CHECKED.verified, none: CHECKED.verified, rejected: CHECKED.verified };
 const LOG_PLAIN: Record<string, string> = {
 	joined: '가입했어요',
 	joined_invite: '초대 링크로 가입했어요',
@@ -245,12 +250,57 @@ const LOG_PLAIN: Record<string, string> = {
 /** 처리 이력 한 줄 글자 — 서버가 남긴 동작 그대로 */
 export function creatorLogText(e: Pick<AdminCreatorLog, 'action' | 'detail'>): string {
 	if (e.action === 'settle_checked') return CHECKED[e.detail?.status ?? 'none'] ?? CHECKED.none;
+	if (e.action === 'settle_verify') return VERIFIED_LOG[e.detail?.status ?? 'verified'] ?? CHECKED.verified;
+	if (e.action === 'settle_reject') return e.detail?.note ? `${CHECKED.rejected} | ${e.detail.note}` : CHECKED.rejected;
 	return LOG_PLAIN[e.action] ?? e.action;
 }
 export const creatorLogView = (log: AdminCreatorLog[]): LogEntry[] => log.map((e) => ({ at: kstStamp(e.at), text: creatorLogText(e), who: e.by === 'operator' ? '운영' : '자동' }));
 
-/** 5b · 5c 전까지 버튼 안내 */
+/** 5c(정지 · 복구) 전까지 버튼 안내 */
 export const CREATOR_NOT_YET = '다음 단계에서 붙어요';
+
+/* ---------------- 확인 완료 · 다시 입력 요청 창(0136) ---------------- */
+
+/** 확인 창 안내 — 상태별 표(재인증 여부는 서버 값) */
+const VERIFY_INFO: Partial<Record<SettleStatus, (k: AdminCreatorConsole) => string | null>> = {
+	pending: (k) => (k.reauth ? '확인하면 토스에 다시 등록되고, 크리에이터가 대표자 휴대폰으로 본인인증을 마쳐야 확인 완료예요 · 그때까지 지급 보류예요' : null),
+	toss: () => '토스 본인인증 전이에요 · 시범운영(테스트 키)처럼 인증 문자가 오지 않을 때만 확인해 주세요'
+};
+const VERIFY_INFO_DEFAULT = '확인하면 사업자 정보 때문에 걸린 지급 보류가 풀려요';
+const REJECT_INFO = '크리에이터 콘솔 내 정보에 사유가 보이고, 다시 낼 때까지 지급 보류예요';
+
+/** 다시 입력 요청 사유 — 입력 형식(있음 · 글자 수)만 · 서버가 최종(0136 NOTE_REQUIRED · 300자) */
+export const SETTLE_NOTE_MAX = 300;
+export function settleNoteError(note: string): string | null {
+	const t = note.trim();
+	if (!t) return '사유를 적어 주세요';
+	if (t.length > SETTLE_NOTE_MAX) return `사유는 ${SETTLE_NOTE_MAX}자까지 쓸 수 있어요`;
+	return null;
+}
+
+/** 서버 거절 코드 → 창 안 문구 */
+const SETTLE_FAIL: Record<string, string> = {
+	STALE: '그사이 크리에이터가 정보를 다시 냈어요 · 새로고침해서 새 정보를 확인해 주세요',
+	NOT_PENDING: '지금 상태에서는 할 수 없어요 · 새로고침해 주세요',
+	NOT_FOUND: '크리에이터를 찾을 수 없어요',
+	NOTE_REQUIRED: `사유를 적어 주세요 (${SETTLE_NOTE_MAX}자까지)`,
+	TOSS_FAILED: '토스에 바뀐 정보를 반영하지 못해 확인하지 않았어요 · 잠시 후 다시 눌러 주세요 · 토스 칸이 "정보 확인 필요"면 [다시 입력 요청]을 보내 주세요',
+	TOSS_REJECTED: '토스가 이 정보를 받아들이지 않았어요 · [다시 입력 요청]으로 크리에이터에게 고쳐 달라고 해 주세요',
+	TOSS_PENDING: '토스 반영이 끝나지 않았어요 · 잠시 후 다시 눌러 주세요',
+	BAD_REQUEST: '잘못된 요청이에요 · 새로고침해 주세요'
+};
+export const settleCheckMessage = (code: string | undefined): string => (code && SETTLE_FAIL[code]) || '잠시 후 다시 시도해주세요';
+
+/** 처리 뒤 토스트 — 결과 상태별 표(토스 반영 여부는 서버 값) */
+const SETTLE_DONE: Partial<Record<SettleStatus, string>> = {
+	verified: '사업자 정보를 확인 완료했어요',
+	toss: '확인했어요 · 크리에이터가 토스 본인인증을 마치면 확인 완료예요',
+	rejected: '다시 입력 요청을 보냈어요'
+};
+export function settleDoneText(r: { status?: string; toss?: string }): string {
+	const base = SETTLE_DONE[r.status as SettleStatus] ?? '처리했어요';
+	return r.toss === 'synced' ? `${base} · 토스에 바뀐 정보를 반영했어요` : base;
+}
 
 /** 홈 · 메뉴 숫자(0135 myr_app_admin_creator_counts) */
 export type AdminCreatorCounts = { settleWait: number; tossWait: number; inviteAsk: number };

@@ -12,6 +12,10 @@ import { ACCOUNT_MAX, ACCOUNT_RE, type BizKind } from './settle-info';
 /** 토스 지급대행 PARTIALLY_APPROVED(본인인증 끝 · 법인 등록 직후) 한도 문구 — 토스 문서 "주간 1천만원 미만"(기간 정의는 토스 문서에 없다).
  *  크리에이터 콘솔(내 정보 토스 카드 · 초대 가입)과 운영 콘솔(크리에이터 상세 토스 지급대행)이 같이 쓴다 — 문구가 콘솔마다 달라지지 않게 */
 export const TOSS_PARTIAL_LIMIT = '한 주에 1,000만 원 미만';
+/** 지급대행 키가 테스트 키(`test_sk_` · 토스 개발자센터 테스트 상점)인지 — 키 형식만 본다(값은 쓰지 않는다).
+ *  시범운영 전용 동작(운영이 토스 인증 대기를 확인 완료 · 0136)은 테스트 키일 때만 — 라이브 키(`live_sk_`)로 바꾸면 저절로 꺼진다 */
+export const isTossTestKey = (key: string | null | undefined): boolean => typeof key === 'string' && key.startsWith('test_');
+
 /** KYC_REQUIRED — 한도를 넘어 추가 인증이 필요한 이유(두 콘솔 공통) */
 export const TOSS_KYC_REASON = '한 주에 1,000만 원 이상 받게 되어 추가 인증이 필요해요';
 

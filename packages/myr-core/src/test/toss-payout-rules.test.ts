@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BANKS } from '../settle-info';
 import {
 	TOSS_ACCOUNT_MAX,
+	isTossTestKey,
 	TOSS_PAYOUT_DESCRIPTION,
 	buildTossPayoutItem,
 	buildTossSellerBody,
@@ -181,5 +182,15 @@ describe('셀러 등록 · 수정 실패 → 카드 오류(0124)', () => {
 		expect(tossBuildErrorOf('EMAIL_REQUIRED').field).toBeNull();
 		const long = buildTossSellerBody({ ...seller, bank: { bank: '신한은행', account: '1'.repeat(16), holder: '김민지' } });
 		expect(!long.ok && tossBuildErrorOf(long.code, long.field).field).toBe('account');
+	});
+});
+
+describe('지급대행 테스트 키(0136 — 토스 인증 대기 운영 확인은 시범운영만)', () => {
+	it('test_ 로 시작할 때만', () => {
+		expect(isTossTestKey('test_sk_abc')).toBe(true);
+		expect(isTossTestKey('live_sk_abc')).toBe(false);
+		expect(isTossTestKey('')).toBe(false);
+		expect(isTossTestKey(undefined)).toBe(false);
+		expect(isTossTestKey(null)).toBe(false);
 	});
 });

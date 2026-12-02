@@ -13,6 +13,7 @@ import { buildTossSellerBody, tossBuildErrorOf, tossSellerErrorOf, type TossSell
 import { createTossPayouts, isUncertainPayout, type TossPayoutsApi } from '../toss-payouts-client';
 import { admin } from './admin.server';
 import { myrConfig } from './config.server';
+import { tossPayoutsTestMode } from './toss-payouts.server';
 
 export { hasTossPayouts } from './toss-payouts.server';
 
@@ -163,7 +164,7 @@ export async function handleTossSellerChanged(tossId: string, api: TossPayoutsAp
 	return r.found ? { status: 200, result: `synced ${res.body.status}` } : { status: 200, result: 'ignored: unknown seller' };
 }
 
-/* ---------------- 운영 승인(콘솔 운영 API /api/ops/settle · 운영 콘솔이 생기기 전까지 myr-creators.mjs settle-verify) ---------------- */
+/* ---------------- 운영 승인(운영 콘솔 크리에이터 상세 [확인 완료] · /api/creators/[id]/settle · 0136) ---------------- */
 
 export type SettleApproveResult =
 	| { ok: true; status: string; toss: 'none' | 'synced' }
@@ -172,14 +173,15 @@ export type SettleApproveResult =
 /**
  * 사업자 · 정산 정보 확인 완료 — 승인 때 토스에 반영할 할 일(myr_toss_todo)이 있으면 먼저 토스에 한 번 반영하고, 할 일이 비었을 때만 확인 완료.
  * 토스 반영이 실패하면 확인 중 그대로(사업자 정보 보류로 지급 멈춤) — TOSS_FAILED 와 토스 코드를 돌려준다:
- *   결과 불명 · 우리 쪽 거절 · 삭제 실패 → 할 일이 남아 운영이 다시 누른다 · 크리에이터 정보 거절(카드 "정보 확인 필요") → 운영이 "다시 입력 요청"(settle-reject).
+ *   결과 불명 · 우리 쪽 거절 · 삭제 실패 → 할 일이 남아 운영이 다시 누른다 · 크리에이터 정보 거절(카드 "정보 확인 필요") → 운영 콘솔 [다시 입력 요청].
  * 할 일이 남았는지는 확인 RPC 가 정한다(TOSS_PENDING = myr_seller_toss_todo_open) — 먼저 확인 RPC 를 불러 STALE · NOT_PENDING 을 거른 뒤(토스를 부르기 전에),
  * TOSS_PENDING 일 때만 토스에 반영하고 다시 확인한다. 등록 · 수정은 시작 RPC 가 남은 할 일과 합쳐 정한다(myr_toss_todo_merge — 등록 우선) — 여기서는 할 일 값을 보지 않는다.
- * submittedAt — 운영이 본 제출 시각(그사이 다시 저장했으면 STALE · 0085). adminId — 확인한 운영자(스크립트는 null).
+ * submittedAt — 운영이 본 제출 시각(그사이 다시 저장했으면 STALE · 0085). adminId — 확인한 운영자(운영 콘솔 세션 user id).
+ * tossTest — 지급대행 테스트 키인지(0136 · 토스 인증 대기 확인 완료는 시범운영만) · 기본은 지금 키로 정한다.
  */
-export async function approveSettleInfo(sellerId: string, submittedAt: string, adminId: string | null = null, api: TossPayoutsApi = defaultApi): Promise<SettleApproveResult> {
+export async function approveSettleInfo(sellerId: string, submittedAt: string, adminId: string | null = null, api: TossPayoutsApi = defaultApi, tossTest: boolean = tossPayoutsTestMode()): Promise<SettleApproveResult> {
 	const verify = async () => {
-		const { data, error } = await admin().rpc('myr_app_admin_settle_info_check', { p_seller: sellerId, p_decision: 'verify', p_submitted_at: submittedAt, p_note: null, p_admin: adminId });
+		const { data, error } = await admin().rpc('myr_app_admin_settle_info_check', { p_seller: sellerId, p_decision: 'verify', p_submitted_at: submittedAt, p_note: null, p_admin: adminId, p_toss_test: tossTest });
 		return error ? null : (data as { ok?: boolean; code?: string; status?: string; submitted_at?: string | null } | null);
 	};
 	let toss: 'none' | 'synced' = 'none';
