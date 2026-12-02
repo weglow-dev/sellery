@@ -7,8 +7,9 @@
 
 ## 0. 공통
 
-- 앱: `apps/myr-admin`(화면은 목 데이터 · Vercel `myr-admin` 2026-12-01) · 게이트 `profiles.role='admin'` — **로그인 완료(2026-12-01)**: `hooks.server.ts`(세션 없으면 `/login?next=`) · `lib/server/operator.ts` `requireOperator`(`app_role()` 을 세션 클라이언트로 · 요청당 1회 · `op.actor` = `admin:<user id>`) · API 는 `apiOperator`(401 · 403 JSON) · 화면은 `(console)` 그룹(아직 `ssr=false` — 화면을 서버 데이터로 바꾸면 지운다 · 그때 데이터를 주는 page load · action 이 각자 `requireOperator`). 계정은 `myradmin@weglow.biz` 하나(docs/deploy.md 운영 콘솔 절) · noindex.
-- 권한: 운영자 id 는 서버 세션에서만 정한다(백엔드 원칙 6). RPC 는 service role 만 쓰고, 처리한 사람은 운영자 user id 로 남긴다 — `p_actor` 를 받는 RPC 에는 `admin:<user id>`(지금 스크립트는 `script`).
+- 앱: `apps/myr-admin`(화면은 목 데이터 · Vercel `myr-admin` 2026-12-01) · 게이트 `profiles.role='admin'` — **로그인 완료(2026-12-01)**: `hooks.server.ts`(세션 없으면 `/login?next=`) · `lib/server/operator.ts` `requireOperator`(`app_role()` 을 세션 클라이언트로 · 요청당 1회 · RPC 에는 `op.userId` 를 넘긴다) · API 는 `apiOperator`(401 · 403 JSON) · 화면은 `(console)` 그룹(아직 `ssr=false` — 화면을 서버 데이터로 바꾸면 지운다 · 그때 데이터를 주는 page load · action 이 각자 `requireOperator`). 계정은 `myradmin@weglow.biz` 하나(docs/deploy.md 운영 콘솔 절) · noindex.
+- 권한: 운영자 id 는 서버 세션에서만 정한다(백엔드 원칙 6). RPC 는 service role 만 쓰고, 처리한 사람은 운영자 user id(uuid)로 넘긴다 — 기록에 남는 표시값 `admin:<user id>`(없으면 `script`)는 DB `myr_admin_actor`(0132) 하나가 만든다(TS 에서 만들지 않는다 · check-boundaries (h)).
+- **운영 처리 기록(2026-12-02 · 0132)** — 표 `myr_admin_actions`(대상 종류 `product` · `order` · `seller` · `claim` · 대상 id · 동작 · 내용 jsonb · 운영자 · 시각 · service_role 만 · 지우거나 고치지 않는다). 쓰기 RPC 가 **성공한 경로에서만** 같은 트랜잭션으로 `myr_admin_log` 한 줄(거절은 기록하지 않는다). 화면 "처리 이력"은 대상별 읽기 함수(상품 `myr_admin_product_log` — 운영 기록 + 크리에이터 심사 요청 시각)가 오래된 것부터 주고, 글자는 콘솔 순수 모듈이 만든다. 주문 · 크리에이터 · 교환/환불 단계는 이 표에 동작을 더해 쓴다. 0132 이전 처리는 기록이 없다.
 - 판정 · 계산은 화면에서 다시 하지 않는다(백엔드 원칙 1) — 금액 · 상태 · 버튼 표시 조건은 아래 RPC 응답 필드를 그대로 쓴다. 크리에이터 콘솔과 같은 판정은 같은 함수를 부른다.
 - 셀러리 코드는 복사만(결정 11) — 셀러리 어드민(`apps/admin`)의 패턴을 참고하되 import 하지 않는다. MYR 앱끼리 화면 컴포넌트는 복사하거나 `@sellery/myr-core` 로 옮긴다.
 - 민감 정보(연락처 · 계좌 원문 · 사업자번호 원문 · 수취인) 열람은 기록을 남긴다(`sensitive_access_log` 패턴).
@@ -76,13 +77,14 @@
     - 재고 수정 `myr_app_admin_set_stock(id, n)` — 남은 재고를 n 으로(입고 수 = 판매 수량 + n · `myr_product_stock_for_left` · 승인 처음 재고도 같은 함수) · 이벗 코드가 있으면 `STOCK_LOCKED`.
     - 화면 · API: `/api/products/[id]/review` · `/revision` · `/stock` · `/ebut`(운영자 세션 · `apiOperator`) · 입력 형식 · 거절 문구는 `apps/myr-admin/src/lib/product-actions.ts`(순수 · vitest).
     - 이벗 상품코드 입력 · 수정 · 지우기 `myr_app_admin_set_ebut_code(id, code)` — 판매 중 · 일시중지(재고 수정과 같은 `can.stock`) · 비우면 지움 → 재고 수정 잠금 풀림 · 거절 `BAD_EBUT_CODE` · `NO_CHANGE`.
-    - 아직: 원장 없는 상품 [제조금액 입력](§10-1) · 처리 이력(운영 처리 기록 표).
+    - **처리 이력(2026-12-02 · 0132)** — 승인(처음 재고 · 이벗 코드 · 제조금액) · 반려(의견 수 · 사유) · 일시중지 · 다시 판매 · 판매 종료 · 수정본 승인/반려 · 재고(전후) · 이벗 코드(전후)를 `myr_admin_actions` 에 기록 · 상세 응답 `log`(크리에이터 심사 요청 · 반려 뒤 다시 요청 · 수정본 요청 시각과 함께) · 재고 · 이벗 코드 RPC 는 `p_admin`(운영자 user id)을 더 받는다. 크리에이터 요청은 상품 `submitted_at`(마지막 요청 하나 — 그 앞 요청은 덮여 보이지 않는다) · 수정본마다 `submitted_at` 에서.
+    - 아직: 원장 없는 상품 [제조금액 입력](§10-1).
 - **읽기 완료(2026-12-01 · 0129)** — 목록 · 상품 관리 · 신규 심사 · 수정 심사가 실데이터. 쓰기(승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 재고 · 이벗 코드 · 제조금액 입력)는 다음 단계라 버튼은 "다음 단계에서 연결돼요" 안내만.
     - RPC: `myr_app_admin_products(tab)` · `myr_app_admin_product(id)` · `myr_app_admin_product_counts()`(홈 · 메뉴 배지 — 콘솔 레이아웃이 읽어 목 숫자 대신) — 주소는 상품 id(`/products/<uuid>`).
     - 판정은 `myr_admin_product_console`(탭 · 탭 숫자 · 줄 종류 · 기다린 날 · 버튼 · 재고 잠금 · 원장 칸) · `myr_days_since`(지난 날 수) · `myr_product_was_approved`(승인된 적 있는 상품 — 원장 필요 · 재고 표시 · `myr_mfg_pending` 도 이것으로) — 화면 글자는 `apps/myr-admin/src/lib/product-view.ts`. 갚은 비율은 기존 `myr_mfg_repaid_pct`.
     - 바뀐 섹션 `changedSections` → `@sellery/myr-core/product-sections` `changedPayloadSections`(크리에이터 콘솔도 이것을 부른다).
     - 크리에이터 콘솔과 같이 쓰는 판정(0129): 판매 중 품절 `myr_product_sold_out_live`(운영 `console.sold_out_live` · 크리에이터 `console.soldOutLive` — 화면 `isSoldOut` 이 상태로 판정하던 것을 대신) · 심사 N일차 `myr_review_day`(크리에이터 상품 응답 `review_day` — 화면 `reviewDay` 가 날짜로 세던 것을 대신 · 한국 날짜 기준이라 자정 넘은 제출은 하루 일찍 2일차가 된다) · 반려 의견 대체 `rejectItemsOf` · 빈 줄 규칙 `comparablePayload`(둘 다 `@sellery/myr-core`). check-boundaries (h)에 같은 식 4줄(지난 날 수 · 승인된 적 있는 상품 · 판매 중 품절 · 이벗 코드 정리).
-    - 아직 없는 것: **처리 이력**(운영 처리 기록 표가 없다 — 쓰기 단계에서 승인 · 반려 · 일시중지를 기록하며 만든다) · **연락처**(열람 기록을 붙일 때) · 상품 관리 [원장 열기](§10-1 원장 화면이 아직 목) · 크리에이터 상세의 상품 표(크리에이터 화면이 아직 목이라 목 상품으로 링크된다).
+    - 아직 없는 것: ~~처리 이력~~(0132 에서 채움) · **연락처**(열람 기록을 붙일 때) · 상품 관리 [원장 열기](§10-1 원장 화면이 아직 목) · 크리에이터 상세의 상품 표(크리에이터 화면이 아직 목이라 목 상품으로 링크된다).
 
 ## 3. 크리에이터(screens §5)
 

@@ -31,8 +31,9 @@ export function loginPath(from: string, denied = false): string {
 /** 운영자 판정 결과 — anon(세션 없음) · foreign(로그인했지만 profiles.role 이 admin 이 아님) · ok */
 export type OperatorState = 'anon' | 'foreign' | 'ok';
 
-/** 운영자 — actor 는 RPC 의 p_actor · p_admin 에 넣는 값('admin:<user id>' · docs/myr-admin-plan.md §0 · 백엔드 원칙 6 — 요청 본문에서 받지 않는다) */
-export type Operator = { userId: string; email: string | null; actor: string };
+/** 운영자 — userId 를 RPC 의 p_reviewer · p_admin 에 넘긴다(요청 본문에서 받지 않는다 · 백엔드 원칙 6).
+ *  기록에 남는 표시값 'admin:<user id>' 는 DB myr_admin_actor(0132) 하나가 만든다 — TS 에서 다시 만들지 않는다 */
+export type Operator = { userId: string; email: string | null };
 export type OperatorContext = { state: 'anon' } | { state: 'foreign'; user: User } | { state: 'ok'; operator: Operator };
 
 /** 상태 → 이동할 곳. ok 면 null(그대로 진행). foreign 은 로그인 화면이 세션을 끊고 "운영 계정이 아니에요"를 보여준다 */

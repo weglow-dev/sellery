@@ -7,7 +7,7 @@
  *
  * 게이트는 **데이터를 주는 모든 page load · form action · API 가 직접 부른다**(hooks 는 세션 유무만 보는 보조 가드):
  *   const op = await requireOperator(event);   // ok 가 아니면 로그인으로 redirect(throw)
- *   op.actor                                    // RPC 의 p_actor · p_admin — 'admin:<user id>'(docs/myr-admin-plan.md §0 · 백엔드 원칙 6)
+ *   op.userId                                   // RPC 의 p_reviewer · p_admin(운영자 user id) — 기록 표시값 'admin:<user id>' 는 DB myr_admin_actor(0132)가 만든다
  * 요청당 한 번만 판정한다(`locals.operatorCtx`).
  */
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
@@ -27,7 +27,7 @@ async function resolveContext(event: RequestEvent): Promise<OperatorContext> {
 		error(503, { message: '운영자 확인에 실패했어요. 잠시 후 다시 시도해주세요.' });
 	}
 	if (data !== 'admin') return { state: 'foreign', user };
-	return { state: 'ok', operator: { userId: user.id, email: user.email ?? null, actor: `admin:${user.id}` } };
+	return { state: 'ok', operator: { userId: user.id, email: user.email ?? null } };
 }
 
 export function operatorCtxOf(event: RequestEvent): Promise<OperatorContext> {

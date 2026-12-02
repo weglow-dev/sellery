@@ -1,5 +1,5 @@
 /**
- * 운영 콘솔 상품 화면 — 서버 응답(0129 `myr_app_admin_products` · `myr_app_admin_product`)을 화면 모양으로(목록 · 상품 관리 · 신규 심사 · 수정 심사).
+ * 운영 콘솔 상품 화면 — 서버 응답(0129 `myr_app_admin_products` · `myr_app_admin_product` · 0132 처리 이력 log)을 화면 모양으로(목록 · 상품 관리 · 신규 심사 · 수정 심사).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/product-view.test.ts`.
  * 판정(탭 · 줄 종류 · 기다린 날 · 버튼 · 재고 잠금 · 원장 칸 · 품절 · 남은 재고)은 서버 `console` · 행 값을 그대로 쓰고, 여기서는 글자 · 칩 · 링크만 고른다(백엔드 원칙 1).
  * 바뀐 섹션은 공용 `changedPayloadSections`(크리에이터 콘솔 "변경됨"과 같은 함수).
@@ -69,6 +69,16 @@ export type AdminProductDetail = {
 	revision: { id: string; submittedAt: string | null; fields: SellerProductPayload } | null;
 	revisions: { status: string; submitted_at: string | null; reviewed_at: string | null; reject_reason: string | null }[];
 	ledger: AdminLedger | null;
+	/** 처리 이력(0132 myr_admin_product_log) — 오래된 것부터 · 서버가 순서를 정한다 */
+	log: AdminProductLog[];
+};
+
+/** 0132 myr_admin_product_log 한 줄 — by: operator(운영 처리 기록) · creator(심사 요청 시각) */
+export type AdminProductLog = {
+	at: string;
+	by: 'operator' | 'creator';
+	action: string;
+	detail: { reason?: string; items?: number; stock_left?: number; ebut_code?: string; mfg_amount?: number; before?: number | string; after?: number | string };
 };
 
 /* ---------------- 공통 글자 ---------------- */
@@ -211,8 +221,8 @@ export function manageView(d: AdminProductDetail) {
 		noLedgerNote: '제조금액 원장이 없어요 · 정산일 전에 제조금액을 입력하지 않으면 정산이 보류돼요',
 		// 반려 의견 · 사유는 서버가 반려 상태일 때만 남긴다(승인 · 일시중지 때 비움 — myr_app_admin_review_product)
 		sent: sentOf(r.reject_items, r.reject_reason),
-		/** 처리 이력 — 운영 처리 기록 표가 아직 없다(다음 단계에서 승인 · 반려 · 일시중지를 기록) */
-		log: [] as LogEntry[],
+		/** 처리 이력 — 서버 기록(0132) 그대로 · 여기서는 글자만 */
+		log: logView(d.log),
 		creator: ch,
 		sideNote:
 			r.status === 'ended'
@@ -229,6 +239,43 @@ export function manageView(d: AdminProductDetail) {
 		stock: r.stock_left
 	};
 }
+
+/* ---------------- 처리 이력(0132) ---------------- */
+
+const count = (n: number | string | undefined) => `${Number(n ?? 0).toLocaleString('ko-KR')}개`;
+const LOG_PLAIN: Record<string, string> = {
+	submit: '크리에이터가 심사를 요청했어요',
+	resubmit: '크리에이터가 고쳐서 다시 심사를 요청했어요',
+	revision_submit: '크리에이터가 수정 심사를 요청했어요',
+	pause: '일시중지',
+	resume: '다시 판매',
+	end: '판매 종료',
+	revision_approve: '수정 심사 반영 승인'
+};
+/** 처리 이력 한 줄 글자 — 서버가 남긴 동작 · 내용(전후 값 · 의견 수)을 그대로 글자로.
+ *  반려 내용 { reason, items } 모양은 DB myr_admin_reject_detail(0132) 하나가 만든다(상품 · 수정본 반려 공통) */
+export function logText(e: Pick<AdminProductLog, 'action' | 'detail'>): string {
+	const d = e.detail ?? {};
+	const reject = (what: string) => (d.items ? `${what} · 의견 ${d.items}개` : d.reason ? `${what} · ${d.reason}` : what);
+	switch (e.action) {
+		case 'approve':
+			return ['승인', d.stock_left !== undefined ? `재고 ${count(d.stock_left)}` : null, d.ebut_code ? `이벗 상품코드 ${d.ebut_code}` : null, d.mfg_amount !== undefined ? `제조금액 ${won(d.mfg_amount)}` : null]
+				.filter(Boolean)
+				.join(' · ');
+		case 'reject':
+			return reject('반려');
+		case 'revision_reject':
+			return reject('수정 심사 반려');
+		case 'stock':
+			return `재고 수정 · ${count(d.before)} → ${count(d.after)}`;
+		case 'ebut_code':
+			return d.before === undefined ? `이벗 상품코드 입력 · ${d.after}` : d.after === undefined ? `이벗 상품코드 지움 · ${d.before}` : `이벗 상품코드 수정 · ${d.before} → ${d.after}`;
+		default:
+			return LOG_PLAIN[e.action] ?? e.action;
+	}
+}
+/** 처리 이력 → 타임라인 줄(오래된 것부터 · 서버 순서 그대로) */
+export const logView = (log: AdminProductLog[]): LogEntry[] => log.map((e) => ({ at: kstStamp(e.at), text: logText(e), who: e.by === 'creator' ? '크리에이터' : '운영' }));
 
 /** 보낸 반려 의견 — 섹션 의견이 없으면 사유 한 줄을 "전체"로(공용 rejectItemsOf · 크리에이터 콘솔 "심사 결과"와 같은 함수) */
 function sentOf(items: RejectItem[], reason: string | null) {

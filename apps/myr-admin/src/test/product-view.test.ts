@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SellerProductPayload } from '@sellery/myr-core/seller-products';
-import { kstStamp, listView, manageView, revisionView, reviewView, sectionItems, type AdminProductConsole, type AdminProductDetail, type AdminProductRow } from '../lib/product-view';
+import { kstStamp, listView, logText, logView, manageView, revisionView, reviewView, sectionItems, type AdminProductConsole, type AdminProductDetail, type AdminProductRow } from '../lib/product-view';
 
 const con = (x: Partial<AdminProductConsole> = {}): AdminProductConsole => ({
 	tabs: ['live'], counted: ['live'], kind: 'etc', waiting: false, wait_since: null, wait_days: null, since: '2026-12-01T01:00:00Z', since_days: 3, rev_open: false, sold_out_live: false,
@@ -15,7 +15,7 @@ const pl = (x: Partial<SellerProductPayload> = {}): SellerProductPayload => ({
 	name: '포도 젤리', price: 32000, unit: '14포', category: 'inner', tile: null, icon: 'jelly', image_urls: [], chips: [], note: '하루 한 포', story_title: '왜', story: '첫 문단\n\n둘째 문단',
 	ingredient_rows: [{ name: '글루타치온', why: '맑게', amount: '250mg' }], howto_steps: [], faq: [{ q: '언제?', a: '식후' }], form: '젤리', pack: '', shelf_life: '', storage_method: '', ...x
 });
-const detail = (r: AdminProductRow, x: Partial<AdminProductDetail> = {}): AdminProductDetail => ({ row: r, product: pl(), revision: null, revisions: [], ledger: null, ...x });
+const detail = (r: AdminProductRow, x: Partial<AdminProductDetail> = {}): AdminProductDetail => ({ row: r, product: pl(), revision: null, revisions: [], ledger: null, log: [], ...x });
 
 describe('kstStamp — 한국 시각 글자', () => {
 	it('오후 · 분 두 자리', () => expect(kstStamp('2026-11-16T05:40:00Z')).toBe('11월 16일 오후 2:40'));
@@ -144,5 +144,43 @@ describe('판정은 서버 값으로 — 화면이 상태로 다시 정하지 �
 	it('보낸 의견은 상태와 관계없이 서버 반려 의견 · 사유를 그대로(비었으면 없음)', () => {
 		expect(manageView(detail(row({ status: 'listed', reject_items: [], reject_reason: null }))).sent).toEqual([]);
 		expect(manageView(detail(row({ status: 'listed', reject_reason: '사유' }))).sent).toEqual([{ h: '전체', t: '사유' }]);
+	});
+});
+
+describe('처리 이력(0132) — 서버 기록 그대로 글자만', () => {
+	it('승인 — 처음 재고 · 이벗 코드 · 제조금액 중 서버가 남긴 것만', () => {
+		expect(logText({ action: 'approve', detail: { stock_left: 300, mfg_amount: 1200000 } })).toBe('승인 · 재고 300개 · 제조금액 ₩1,200,000');
+		expect(logText({ action: 'approve', detail: { ebut_code: 'EB-77', mfg_amount: 500000 } })).toBe('승인 · 이벗 상품코드 EB-77 · 제조금액 ₩500,000');
+	});
+	it('반려 — 의견 수 · 의견이 없으면 사유', () => {
+		expect(logText({ action: 'reject', detail: { items: 2, reason: '레시피 노트' } })).toBe('반려 · 의견 2개');
+		expect(logText({ action: 'reject', detail: { items: 0, reason: '표현 보완' } })).toBe('반려 · 표현 보완');
+		expect(logText({ action: 'revision_reject', detail: { items: 1 } })).toBe('수정 심사 반려 · 의견 1개');
+	});
+	it('재고 · 이벗 코드 — 전후 값', () => {
+		expect(logText({ action: 'stock', detail: { before: 1200, after: 30 } })).toBe('재고 수정 · 1,200개 → 30개');
+		expect(logText({ action: 'ebut_code', detail: { after: 'EB-1' } })).toBe('이벗 상품코드 입력 · EB-1');
+		expect(logText({ action: 'ebut_code', detail: { before: 'EB-1', after: 'EB-2' } })).toBe('이벗 상품코드 수정 · EB-1 → EB-2');
+		expect(logText({ action: 'ebut_code', detail: { before: 'EB-1' } })).toBe('이벗 상품코드 지움 · EB-1');
+	});
+	it('크리에이터 요청 · 단순 처리 · 모르는 동작은 이름 그대로', () => {
+		expect(logText({ action: 'resubmit', detail: {} })).toBe('크리에이터가 고쳐서 다시 심사를 요청했어요');
+		expect(logText({ action: 'pause', detail: {} })).toBe('일시중지');
+		expect(logText({ action: 'something_new', detail: {} })).toBe('something_new');
+	});
+	it('서버 순서 그대로 · 시각은 한국 시각 · 누가 했는지', () => {
+		const v = logView([
+			{ at: '2026-11-16T05:40:00Z', by: 'creator', action: 'submit', detail: {} },
+			{ at: '2026-11-17T01:05:00Z', by: 'operator', action: 'pause', detail: {} }
+		]);
+		expect(v).toEqual([
+			{ at: '11월 16일 오후 2:40', text: '크리에이터가 심사를 요청했어요', who: '크리에이터' },
+			{ at: '11월 17일 오전 10:05', text: '일시중지', who: '운영' }
+		]);
+	});
+	it('상품 관리 화면 log 는 서버 log 에서', () => {
+		const v = manageView(detail(row(), { log: [{ at: '2026-11-17T01:05:00Z', by: 'operator', action: 'end', detail: {} }] }));
+		expect(v.log.map((l) => l.text)).toEqual(['판매 종료']);
+		expect(manageView(detail(row())).log).toEqual([]);
 	});
 });
