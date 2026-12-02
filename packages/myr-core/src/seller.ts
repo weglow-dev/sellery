@@ -8,7 +8,8 @@ export type SellerSummary = {
 	handle: string;
 	avatarUrl: string | null;
 	email: string | null;
-	active: boolean;
+	/** 정지 — 서버 판정 myr_seller_stopped(0135 · PostgREST 계산 칸) 그대로. sellers.active 를 직접 읽지 않는다 */
+	stopped: boolean;
 };
 
 export type SellerContext =

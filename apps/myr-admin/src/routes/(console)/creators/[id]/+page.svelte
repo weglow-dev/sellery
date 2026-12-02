@@ -1,6 +1,20 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
-	import { accountLine, creatorDetailView, CREATOR_NOT_YET, SETTLE_NOTE_MAX, settleCheckMessage, settleDoneText, settleNoteError, type RevealKind } from '$lib/creator-view';
+	import {
+		accountLine,
+		creatorDetailView,
+		RESTORE_INFO,
+		SETTLE_NOTE_MAX,
+		settleCheckMessage,
+		settleDoneText,
+		settleNoteError,
+		STOP_INFO,
+		STOP_SURE,
+		stopDoneText,
+		stopMessage,
+		stopNoteError,
+		type RevealKind
+	} from '$lib/creator-view';
 	import { app } from '$lib/state.svelte';
 	import { TEXTAREA } from '$lib/ui';
 	import Avatar from '$lib/components/Avatar.svelte';
@@ -18,12 +32,38 @@
 	 *  머리(뒤로 · 아바타 · 이름 · 활성/정지 · 사업자 정보 · 토스 칩) · 왼쪽 기본 정보 · 사업자 · 정산 정보 · 토스 지급대행 · 상품 · 활동
 	 *  / 오른쪽(판매 중 상품 · 안내 · [다시 입력 요청] [확인 완료] · [파트너팀 톡 열기] · [정지]/[복구]).
 	 *  읽기는 실데이터(0135 myr_app_admin_creator · 글자는 lib/creator-view.ts) · 버튼은 서버 can 그대로.
-	 *  [확인 완료] · [다시 입력 요청](사유) 창 → 0136 /api/creators/[id]/settle(화면에 띄운 제출 시각을 같이 · 성공하면 다시 읽는다) · 정지 · 복구(5c)는 다음 단계.
+	 *  [확인 완료] · [다시 입력 요청](사유) 창 → 0136 /api/creators/[id]/settle(화면에 띄운 제출 시각을 같이 · 성공하면 다시 읽는다).
+	 *  [정지](사유 · 한 번 더 확인) · [복구] 창 → 0137 /api/creators/[id]/stop · 정지 중이면 머리 아래 정지 안내(언제 · 사유 · 처리한 쪽은 늘 "운영" — 서버 stop_info 는 처리자를 돌려주지 않는다 · 운영자 id 는 처리 기록에만).
 	 *  지급 이력은 지급 단계에서 · 추가 인증 안내는 정해지면. 연락처 · 사업자등록번호 · 정산 계좌 [보기]는 서버가 열람 기록을 남긴다 */
 	let { data } = $props();
 	const v = $derived(data.detail ? creatorDetailView(data.detail) : null);
-	let armed = $state(false);
-	const soon = () => app.showToast(CREATOR_NOT_YET);
+
+	/** 정지 · 복구 창 — 서버(0137)가 허용 · 사유를 최종 판정 · 거절이면 창 안에 문구 */
+	let stopModal = $state<'stop' | 'restore' | null>(null);
+	let stopNote = $state('');
+	const openStop = (m: 'stop' | 'restore') => () => ((stopNote = ''), (stopModal = m));
+	async function saveStop(): Promise<string | void> {
+		if (!v || !stopModal) return;
+		if (stopModal === 'stop') {
+			const bad = stopNoteError(stopNote);
+			if (bad) return bad;
+		}
+		let r: { ok: boolean; code?: string; message?: string; stopped?: boolean };
+		try {
+			const res = await fetch(`/api/creators/${v.id}/stop`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ action: stopModal, note: stopModal === 'stop' ? stopNote : undefined })
+			});
+			r = await res.json();
+		} catch {
+			return stopMessage(undefined);
+		}
+		if (!r.ok) return r.message ?? stopMessage(r.code);
+		stopModal = null;
+		app.showToast(stopDoneText(!!r.stopped));
+		await invalidateAll();
+	}
 
 	/** 확인 완료 · 다시 입력 요청 창 — 서버(0136)가 허용 · 제출 시각 · 사유를 최종 판정 · 거절이면 창 안에 문구 */
 	let settleModal = $state<'verify' | 'reject' | null>(null);
@@ -87,18 +127,12 @@
 {#snippet manage(sm: boolean)}
 	{#if v}
 		<div class="flex gap-2"><PanelBtn {sm} onclick={() => goto(v.talkHref)}>파트너팀 톡 열기</PanelBtn></div>
-		<div class="flex flex-col gap-2">
-			<div class="flex gap-2">
-				{#if v.can.restore}
-					<PanelBtn {sm} onclick={soon}>복구</PanelBtn>
-				{:else if v.can.stop && armed}
-					<PanelBtn {sm} onclick={() => (armed = false)}>취소</PanelBtn>
-					<PanelBtn {sm} tone="solidRed" onclick={() => ((armed = false), soon())}>정말 정지하기</PanelBtn>
-				{:else if v.can.stop}
-					<PanelBtn {sm} tone="danger" onclick={() => (armed = true)}>정지</PanelBtn>
-				{/if}
-			</div>
-			{#if armed}<p class="text-[12.5px] leading-[1.45] font-semibold text-danger-fg">{v.stopNote}</p>{/if}
+		<div class="flex gap-2">
+			{#if v.can.restore}
+				<PanelBtn {sm} onclick={openStop('restore')}>복구</PanelBtn>
+			{:else if v.can.stop}
+				<PanelBtn {sm} tone="danger" onclick={openStop('stop')}>정지</PanelBtn>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -121,6 +155,8 @@
 				<span class="text-[13px] text-white/50 tabular-nums lg:hidden">{v.liveText}</span>
 			</div>
 		</div>
+
+		{#if v.stopBanner}<div class="mt-4"><Note tone="red" text={v.stopBanner} /></div>{/if}
 
 		<div class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-8">
 			<div class="flex min-w-0 flex-col gap-3 lg:gap-3.5">
@@ -208,5 +244,13 @@
 		<Modal title="다시 입력 요청" desc="크리에이터가 고칠 내용을 적어 주세요" info={v.settle.rejectInfo} ok="요청 보내기" disabled={!note.trim()} onok={saveSettle} onclose={() => (settleModal = null)}>
 			<textarea bind:value={note} maxlength={SETTLE_NOTE_MAX} rows="4" class={TEXTAREA} placeholder="예: 예금주를 사업자 명의로 바꿔 주세요" aria-label="다시 입력 요청 사유"></textarea>
 		</Modal>
+	{/if}
+
+	{#if stopModal === 'stop'}
+		<Modal title="크리에이터 정지" desc="정지 사유를 적어 주세요 · 운영만 봐요" info={STOP_INFO} infoTone="red" ok="정지" sure="정말 정지하기" sureInfo={STOP_SURE} danger disabled={!stopNote.trim()} onok={saveStop} onclose={() => (stopModal = null)}>
+			<textarea bind:value={stopNote} maxlength={SETTLE_NOTE_MAX} rows="4" class={TEXTAREA} placeholder="예: 허위 광고 신고 확인 중" aria-label="정지 사유"></textarea>
+		</Modal>
+	{:else if stopModal === 'restore'}
+		<Modal title="크리에이터 복구" desc={v.name} info={RESTORE_INFO} ok="복구" onok={saveStop} onclose={() => (stopModal = null)} />
 	{/if}
 {/if}

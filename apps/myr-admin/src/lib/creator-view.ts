@@ -1,6 +1,6 @@
 /**
  * 운영 콘솔 크리에이터 화면 — 서버 응답(0135 `myr_app_admin_creators` · `myr_app_admin_creator`)을 화면 모양으로(목록 · 상세 · 처리 이력)
- * · 사업자 정보 확인 완료 · 다시 입력 요청 창 글자(0136 `/api/creators/[id]/settle`).
+ * · 사업자 정보 확인 완료 · 다시 입력 요청 창 글자(0136 `/api/creators/[id]/settle`) · 정지 · 복구 창 · 정지 안내(0137 `/api/creators/[id]/stop`).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/creator-view.test.ts`.
  * 판정(대기 · 정지 · 사업자 정보 상태 · 토스 카드 상태 · 크리에이터가 할 일 · 상품 수 · 버튼 · 가림)은 서버 `console` · `settle` 값을 그대로 쓰고,
  * 여기서는 글자 · 칩만 고른다(백엔드 원칙 1). 사업자 · 정산 정보는 크리에이터 콘솔과 같은 응답(myr_settle_info_json).
@@ -75,6 +75,8 @@ export type AdminCreatorDetail = {
 	phone: string | null;
 	products: AdminProductRow[];
 	log: AdminCreatorLog[];
+	/** 정지 안내(0137 myr_admin_creator_stop_info) — 정지가 아니면 null · 기록 없는 예전 정지는 at · note 가 null */
+	stop: { at: string | null; note: string | null } | null;
 };
 /** [보기] 칸 — 0135 myr_app_admin_creator_reveal */
 export type RevealKind = 'phone' | 'biz_no' | 'account';
@@ -220,9 +222,10 @@ export function creatorDetailView(d: AdminCreatorDetail) {
 		activity: creatorLogView(d.log),
 		sideNote: SIDE_NOTE[s.status] ?? null,
 		can: k.can,
+		/** 정지 안내 한 줄(머리 아래 빨간 칸) — 서버 정지 안내가 있을 때만 */
+		stopBanner: d.stop ? stopBannerText(d.stop) : null,
 		/** 확인 · 다시 입력 요청 창 — 화면에 띄운 제출 시각을 같이 보낸다(그사이 다시 냈으면 STALE) */
 		settle: { at: s.submitted_at, verifyInfo: VERIFY_INFO[s.status]?.(k) ?? VERIFY_INFO_DEFAULT, rejectInfo: REJECT_INFO },
-		stopNote: '정지하면 크리에이터의 판매 중인 상품이 모두 내려가고, 로그인할 수 없어요',
 		talkHref: `/talk?cr=${r.id}`
 	};
 }
@@ -245,19 +248,19 @@ const LOG_PLAIN: Record<string, string> = {
 	settle_submit: '사업자 · 정산 정보를 제출했어요',
 	view_phone: '연락처 열람',
 	view_biz_no: '사업자등록번호 열람',
-	view_account: '정산 계좌 열람'
+	view_account: '정산 계좌 열람',
+	restore: '복구'
 };
 /** 처리 이력 한 줄 글자 — 서버가 남긴 동작 그대로 */
 export function creatorLogText(e: Pick<AdminCreatorLog, 'action' | 'detail'>): string {
 	if (e.action === 'settle_checked') return CHECKED[e.detail?.status ?? 'none'] ?? CHECKED.none;
 	if (e.action === 'settle_verify') return VERIFIED_LOG[e.detail?.status ?? 'verified'] ?? CHECKED.verified;
 	if (e.action === 'settle_reject') return e.detail?.note ? `${CHECKED.rejected} | ${e.detail.note}` : CHECKED.rejected;
+	if (e.action === 'stop') return e.detail?.note ? `정지 | ${e.detail.note}` : '정지';
 	return LOG_PLAIN[e.action] ?? e.action;
 }
 export const creatorLogView = (log: AdminCreatorLog[]): LogEntry[] => log.map((e) => ({ at: kstStamp(e.at), text: creatorLogText(e), who: e.by === 'operator' ? '운영' : '자동' }));
 
-/** 5c(정지 · 복구) 전까지 버튼 안내 */
-export const CREATOR_NOT_YET = '다음 단계에서 붙어요';
 
 /* ---------------- 확인 완료 · 다시 입력 요청 창(0136) ---------------- */
 
@@ -310,3 +313,27 @@ export function creatorCountsFromJson(v: unknown): AdminCreatorCounts | null {
 	const n = (k: string) => (typeof o[k] === 'number' ? (o[k] as number) : 0);
 	return { settleWait: n('settle_wait'), tossWait: n('toss_wait'), inviteAsk: n('invite_ask') };
 }
+
+/* ---------------- 정지 · 복구 창 · 정지 안내(0137) ---------------- */
+
+/** 정지 안내 — "정지 · 12월 2일 오후 3:10 · 운영 | 사유" · 기록 없는 예전 정지는 그 사실만 */
+export function stopBannerText(st: NonNullable<AdminCreatorDetail['stop']>): string {
+	if (!st.at) return '정지 · 처리 기록이 없어요(예전 스크립트로 정지)';
+	return `정지 · ${kstStamp(st.at)} · 운영${st.note ? ` | ${st.note}` : ''}`;
+}
+/** 정지 창 안내(시안 §5-3) — 정산 · 지급은 그대로(2026-12-02 결정) */
+export const STOP_INFO = '샵에서 이 크리에이터의 상품이 모두 내려가고, 크리에이터 콘솔은 정지 화면만 보여요 · 진행 중인 배송 · CS 답변은 운영이 챙겨야 해요 · 정산 · 지급은 그대로 나가요';
+export const STOP_SURE = '정말 정지할까요? 바로 샵에서 상품이 내려가요';
+export const RESTORE_INFO = '판매 중이던 상품이 그대로 다시 보이고, 크리에이터가 다시 로그인할 수 있어요';
+
+/** 정지 사유 — 입력 형식(있음 · 글자 수)만 · 서버가 최종(0137 NOTE_REQUIRED · 300자 — 다시 입력 요청 사유와 같은 한도) */
+export const stopNoteError = settleNoteError;
+
+const STOP_FAIL: Record<string, string> = {
+	WRONG_STATUS: '이미 처리됐어요 · 새로고침해 주세요',
+	NOT_FOUND: '크리에이터를 찾을 수 없어요',
+	NOTE_REQUIRED: `사유를 적어 주세요 (${SETTLE_NOTE_MAX}자까지)`,
+	BAD_ACTION: '잘못된 요청이에요 · 새로고침해 주세요'
+};
+export const stopMessage = (code: string | undefined): string => (code && STOP_FAIL[code]) || '잠시 후 다시 시도해주세요';
+export const stopDoneText = (stopped: boolean): string => (stopped ? '정지했어요 · 샵에서 상품이 내려갔어요' : '복구했어요 · 판매 중이던 상품이 다시 보여요');

@@ -46,6 +46,7 @@ export function inviteRedirect(consoleUrl) {
 /** 크리에이터 표 — 탭 구분(스프레드시트에 붙여 넣기 쉽게) */
 export function formatCreatorsTable(rows) {
   if (!rows.length) return "(없음)";
-  const head = ["핸들", "이름", "상품(listed/전체)", "active", "로그인 계정"].join("\t");
-  return [head, ...rows.map((r) => [r.handle, r.name, `${r.listed}/${r.total}`, r.active ? "Y" : "N(정지)", r.email ?? "(미연결)"].join("\t"))].join("\n");
+  const head = ["핸들", "이름", "상품(listed/전체)", "정지", "로그인 계정"].join("\t");
+  // 정지는 서버 판정 myr_seller_stopped(계산 칸 stopped) 그대로
+  return [head, ...rows.map((r) => [r.handle, r.name, `${r.listed}/${r.total}`, r.stopped ? "정지" : "-", r.email ?? "(미연결)"].join("\t"))].join("\n");
 }

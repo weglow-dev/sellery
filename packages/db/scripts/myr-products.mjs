@@ -64,7 +64,7 @@ function fail(msg) {
 }
 
 async function sellerByHandle(handle) {
-  const { data, error } = await db.from("sellers").select("id, name, handle, user_id, active").eq("handle", handle).maybeSingle();
+  const { data, error } = await db.from("sellers").select("id, name, handle, user_id, stopped:myr_seller_stopped").eq("handle", handle).maybeSingle();
   if (error) fail(`sellers 조회 실패: ${error.message}`);
   return data;
 }
@@ -148,7 +148,7 @@ async function cmdDelete() {
 }
 
 async function cmdCreators() {
-  const { data, error } = await db.from("myr_products").select("seller_id, status, sellers(id, name, handle, user_id, active)").is("deleted_at", null);
+  const { data, error } = await db.from("myr_products").select("seller_id, status, sellers(id, name, handle, user_id, stopped:myr_seller_stopped)").is("deleted_at", null);
   if (error) fail(error.message);
   const map = new Map();
   for (const r of data ?? []) {
@@ -160,8 +160,8 @@ async function cmdCreators() {
     map.set(s.id, m);
   }
   if (!map.size) return console.log("(없음)");
-  console.log(["id", "핸들", "이름", "상품(listed/전체)", "active", "계정"].join("\t"));
-  for (const m of map.values()) console.log([m.id.slice(0, 8), m.handle, m.name, `${m.listed}/${m.total}`, m.active, m.user_id ? "연결됨" : "미연결"].join("\t"));
+  console.log(["id", "핸들", "이름", "상품(listed/전체)", "정지", "계정"].join("\t"));
+  for (const m of map.values()) console.log([m.id.slice(0, 8), m.handle, m.name, `${m.listed}/${m.total}`, m.stopped ? "정지" : "-", m.user_id ? "연결됨" : "미연결"].join("\t"));
 }
 
 const commands = { import: cmdImport, list: cmdList, delete: cmdDelete, creators: cmdCreators };

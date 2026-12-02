@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountLine, creatorCountsFromJson, creatorDetailView, creatorListView, creatorLogText, creatorLogView, SETTLE_NOTE_MAX, settleCheckMessage, settleDoneText, settleNoteError, type AdminCreatorConsole, type AdminCreatorDetail, type AdminCreatorRow, type AdminCreatorSettle } from '../lib/creator-view';
+import { accountLine, creatorCountsFromJson, creatorDetailView, creatorListView, creatorLogText, creatorLogView, SETTLE_NOTE_MAX, settleCheckMessage, settleDoneText, settleNoteError, stopBannerText, stopDoneText, stopMessage, stopNoteError, type AdminCreatorConsole, type AdminCreatorDetail, type AdminCreatorRow, type AdminCreatorSettle } from '../lib/creator-view';
 
 const con = (x: Partial<AdminCreatorConsole> = {}): AdminCreatorConsole => ({
 	waiting: true, stopped: false, settle: 'pending', toss: 'none', toss_ask: null, toss_ready: false, reauth: false, live: 2, total: 3,
@@ -12,7 +12,7 @@ const settle = (x: Partial<AdminCreatorSettle> = {}): AdminCreatorSettle => ({
 	company: '민지루틴', ceo: '김민지', biz_no_masked: '***-**-30215', has_biz_no: true, bank: 'KB국민은행', holder: '민지루틴', account_masked: '****5678', has_account: true,
 	tax_email: 'tax@minji.kr', status: 'pending', note: null, submitted_at: '2026-11-20T05:10:00Z', checked_at: null, hold: { code: 'settle_info', label: '사업자 · 정산 정보 확인 전' }, ...x
 });
-const detail = (r: AdminCreatorRow, s: Partial<AdminCreatorSettle> = {}, x: Partial<AdminCreatorDetail> = {}): AdminCreatorDetail => ({ row: r, settle: settle(s), phone: '010-****-2048', products: [], log: [], ...x });
+const detail = (r: AdminCreatorRow, s: Partial<AdminCreatorSettle> = {}, x: Partial<AdminCreatorDetail> = {}): AdminCreatorDetail => ({ row: r, settle: settle(s), phone: '010-****-2048', products: [], log: [], stop: null, ...x });
 
 describe('목록 — 칩 · 상품 · 가입일은 서버 값으로', () => {
 	const list = (rows: AdminCreatorRow[]) => creatorListView({ tabs: { all: 6, wait: 4, stopped: 1 }, rows }, 'all');
@@ -146,5 +146,27 @@ describe('확인 완료 · 다시 입력 요청 창(0136)', () => {
 		expect(creatorLogText({ action: 'settle_verify', detail: { status: 'toss' } })).toBe('사업자 정보 확인 완료 · 토스 인증 대기');
 		expect(creatorLogText({ action: 'settle_reject', detail: { note: '예금주가 달라요' } })).toBe('사업자 정보 다시 입력 요청 | 예금주가 달라요');
 		expect(creatorLogText({ action: 'settle_reject', detail: {} })).toBe('사업자 정보 다시 입력 요청');
+	});
+});
+
+describe('정지 · 복구(0137)', () => {
+	it('정지 안내 — 언제(한국 시각) · 운영 · 사유 · 기록 없는 예전 정지', () => {
+		expect(stopBannerText({ at: '2026-12-02T06:10:00Z', note: '허위 광고 신고 확인 중' })).toBe('정지 · 12월 2일 오후 3:10 · 운영 | 허위 광고 신고 확인 중');
+		expect(stopBannerText({ at: null, note: null })).toBe('정지 · 처리 기록이 없어요(예전 스크립트로 정지)');
+	});
+	it('상세 — 정지 안내는 서버 값이 있을 때만', () => {
+		expect(creatorDetailView(detail(row())).stopBanner).toBeNull();
+		expect(creatorDetailView(detail(row({ console: con({ stopped: true }) }), {}, { stop: { at: '2026-12-02T06:10:00Z', note: '사유' } })).stopBanner).toContain('운영 | 사유');
+	});
+	it('사유 형식 · 거절 문구 · 처리 뒤 토스트', () => {
+		expect(stopNoteError(' ')).toBe('사유를 적어 주세요');
+		expect(stopMessage('WRONG_STATUS')).toContain('새로고침');
+		expect(stopMessage('WHAT')).toBe('잠시 후 다시 시도해주세요');
+		expect(stopDoneText(true)).toContain('내려갔어요');
+		expect(stopDoneText(false)).toContain('다시 보여요');
+	});
+	it('처리 이력 — 정지(사유) · 복구', () => {
+		expect(creatorLogText({ action: 'stop', detail: { note: '허위 광고' } })).toBe('정지 | 허위 광고');
+		expect(creatorLogText({ action: 'restore', detail: {} })).toBe('복구');
 	});
 });

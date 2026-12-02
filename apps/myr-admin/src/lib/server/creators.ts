@@ -1,5 +1,5 @@
 /**
- * 운영 콘솔 크리에이터(0135 · 0136) — 목록 · 상세 · 홈/메뉴 숫자 · 개인정보 원문(열람 기록) · 사업자 정보 확인 완료 · 다시 입력 요청. service role 로 부른다 —
+ * 운영 콘솔 크리에이터(0135 · 0136 · 0137) — 목록 · 상세 · 홈/메뉴 숫자 · 개인정보 원문(열람 기록) · 사업자 정보 확인 완료 · 다시 입력 요청 · 정지 · 복구. service role 로 부른다 —
  * **부르기 전에 호출자가 requireOperator · apiOperator 로 운영자를 확인한다**(RPC 는 service_role 만).
  * 응답 판정 값은 그대로 넘기고, 화면 모양은 `$lib/creator-view`(순수)가 만든다.
  * 지급대행 키가 테스트 키인지(p_toss_test)는 서버 환경값으로만 정한다 — 버튼 판정과 확인 RPC 허용이 같은 값을 받는다(0136 · 토스 인증 대기 확인은 시범운영만).
@@ -28,7 +28,7 @@ export async function getCreator(id: string): Promise<AdminCreatorDetail | null>
 	if (error) throw new Error(`admin creator failed: ${error.message}`);
 	const r = data as { ok: boolean } & Partial<AdminCreatorDetail>;
 	if (!r?.ok || !r.row || !r.settle) return null;
-	return { row: r.row, settle: r.settle, phone: r.phone ?? null, products: r.products ?? [], log: r.log ?? [] };
+	return { row: r.row, settle: r.settle, phone: r.phone ?? null, products: r.products ?? [], log: r.log ?? [], stop: r.stop ?? null };
 }
 
 /** 원문 한 칸 — 운영자 [보기] 때만 · 서버가 열람 기록(0132 myr_admin_actions view_*)을 남긴다 · adminId = 세션 운영자 */
@@ -61,6 +61,24 @@ export async function checkSettle(id: string, decision: SettleDecision, submitte
 	}
 	const r = await adminCheckSettleInfo(id, 'reject', submittedAt, note, adminId);
 	return r.ok ? { ok: true, status: r.status ?? 'rejected', toss: 'none' } : { ok: false, code: r.code ?? 'DB_ERROR' };
+}
+
+export type StopAction = 'stop' | 'restore';
+
+/**
+ * 정지 · 복구(0137 myr_app_admin_creator_stop) — 허용은 상세 버튼과 같은 서버 판정(myr_admin_creator_can · 아니면 WRONG_STATUS).
+ *   정지는 사유 필수(300자 · 운영만 봄) · 복구는 사유 없음. 운영 처리 기록(0132 · stop · restore)은 서버가 남긴다 · adminId = 세션 운영자.
+ *   효과(샵 노출 · 크리에이터 콘솔 정지 화면)는 sellers.active 하나가 정한다 — 여기서 따로 하지 않는다.
+ */
+export async function stopCreator(id: string, action: StopAction, note: string | null, adminId: string): Promise<{ ok: true; stopped: boolean } | { ok: false; code: string }> {
+	if (!isId(id)) return { ok: false, code: 'NOT_FOUND' };
+	const { data, error } = await admin().rpc('myr_app_admin_creator_stop', { p_id: id, p_action: action, p_note: action === 'stop' ? note : null, p_admin: adminId });
+	if (error) {
+		console.error('[creators] stop failed:', error.message);
+		return { ok: false, code: 'DB_ERROR' };
+	}
+	const r = data as { ok: boolean; code?: string; stopped?: boolean };
+	return r?.ok ? { ok: true, stopped: !!r.stopped } : { ok: false, code: r?.code ?? 'DB_ERROR' };
 }
 
 /** 홈 · 메뉴 숫자 — 실패해도 화면은 살린다(null · 로그만) */

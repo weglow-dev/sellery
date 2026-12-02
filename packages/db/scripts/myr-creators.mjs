@@ -13,9 +13,9 @@
 //   invite <@handle> <email> --console <url>     초대 메일(크리에이터가 링크를 눌러 비밀번호를 정한다) + 연결. url = 콘솔 주소(예 https://myr-influencer.vercel.app)
 //                                                — Supabase Redirect URLs 에 그 주소가 있어야 링크가 콘솔로 온다(docs/deploy.md MYR 표).
 //   unlink <@handle>                             로그인 계정 연결만 끊는다(계정 · 상품은 그대로)
-//   suspend <@handle> · reactivate <@handle>     콘솔 이용 정지/해제(sellers.active) — 정지되면 콘솔 모든 화면이 /suspended. 샵의 상품 노출도 같이 멈춘다(0056 공개 RPC 가 active 를 본다)
 //
-//   사업자 · 정산 정보 확인 완료 · 다시 입력 요청은 운영 콘솔 크리에이터 상세(0136 · 처리 기록이 남는다) — 옛 settle-info · settle-verify · settle-reject 는 지웠다.
+//   사업자 · 정산 정보 확인 완료 · 다시 입력 요청(0136) · 정지 · 복구(0137)는 운영 콘솔 크리에이터 상세(처리 기록이 남는다)
+//   — 옛 settle-info · settle-verify · settle-reject · suspend · reactivate 는 지웠다.
 //
 // 연결 규칙: sellers.user_id = 계정(콘솔 게이트의 진실 — @sellery/myr-core server/seller) · 계정 하나는 크리에이터 하나에만 · profiles.role 이 customer 면 seller 로(관리자는 그대로).
 // 키·비밀번호(--password 로 준 값)는 출력하지 않는다. 두 번 실행해도 같은 결과.
@@ -58,7 +58,7 @@ function fail(msg) {
 async function sellerByHandle(raw) {
   const handle = normHandle(raw);
   if (handle === "@") fail(`핸들 형식이 아닙니다: ${raw}`);
-  const { data, error } = await db.from("sellers").select("id, name, handle, user_id, email, active").eq("handle", handle).maybeSingle();
+  const { data, error } = await db.from("sellers").select("id, name, handle, user_id, email, stopped:myr_seller_stopped").eq("handle", handle).maybeSingle();
   if (error) fail(`sellers 조회 실패: ${error.message}`);
   if (!data) fail(`크리에이터가 없습니다: ${handle} — 먼저 myr-products.mjs import 로 만든다`);
   return data;
@@ -118,7 +118,7 @@ async function cmdAccount() {
   await link(seller, user, email);
   console.log(`[${where}] ${seller.handle} (${seller.name}) ← ${email} ${already ? "이미 연결됨" : "연결"}${given ? " · 비밀번호 설정" : ""}`);
   if (generated) console.log(`  임시 비밀번호: ${generated}   ← 이번 한 번만 표시합니다. 크리에이터에게 따로 전달하세요.`);
-  if (!seller.active) console.log("  ⚠ 이 크리에이터는 정지 상태(active=false) — 로그인하면 /suspended. reactivate 로 해제");
+  if (seller.stopped) console.log("  ⚠ 이 크리에이터는 정지 상태 — 로그인하면 /suspended. 운영 콘솔 크리에이터 상세 [복구]로 해제");
 }
 
 async function cmdInvite() {
@@ -150,15 +150,8 @@ async function cmdUnlink() {
   console.log(`[${where}] ${seller.handle} 계정 연결을 끊었습니다(계정은 남아 있음 — 다시 account 로 연결 가능)`);
 }
 
-async function setActive(active) {
-  const seller = await sellerByHandle(args[0] ?? fail(`usage: ${active ? "reactivate" : "suspend"} <@handle>`));
-  const { error } = await db.from("sellers").update({ active }).eq("id", seller.id);
-  if (error) fail(error.message);
-  console.log(`[${where}] ${seller.handle} ${active ? "정지 해제" : "정지"}${active ? "" : " — 콘솔 접근 차단 · 샵 상품 노출 중단"}`);
-}
-
 async function cmdList() {
-  const { data, error } = await db.from("myr_products").select("status, sellers(id, name, handle, user_id, active)").is("deleted_at", null);
+  const { data, error } = await db.from("myr_products").select("status, sellers(id, name, handle, user_id, stopped:myr_seller_stopped)").is("deleted_at", null);
   if (error) fail(error.message);
   const map = new Map();
   for (const r of data ?? []) {
@@ -178,10 +171,10 @@ async function cmdList() {
   console.log(formatCreatorsTable([...map.values()]));
 }
 
-const commands = { list: cmdList, account: cmdAccount, invite: cmdInvite, unlink: cmdUnlink, suspend: () => setActive(false), reactivate: () => setActive(true) };
+const commands = { list: cmdList, account: cmdAccount, invite: cmdInvite, unlink: cmdUnlink };
 if (!cmd || !commands[cmd]) {
   console.error(
-    "usage: node packages/db/scripts/myr-creators.mjs list | account <@handle> <email> [--password pw] | invite <@handle> <email> --console <url> | unlink <@handle> | suspend <@handle> | reactivate <@handle>"
+    "usage: node packages/db/scripts/myr-creators.mjs list | account <@handle> <email> [--password pw] | invite <@handle> <email> --console <url> | unlink <@handle>"
   );
   process.exit(2);
 }
