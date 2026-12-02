@@ -7,8 +7,6 @@ import {
 	parseDeliverInput,
 	parseShipInput,
 	parseShipResult,
-	parseShipRows,
-	parseUndelivered,
 	shipMessage,
 	trackingUrl
 } from '../ship-rules';
@@ -37,7 +35,10 @@ describe('trackingUrl · 문구', () => {
 		expect(trackingUrl('없음', '1')).toBeNull();
 	});
 	it('shipMessage — 코드 밖은 기본 문구', () => {
-		expect(shipMessage('WRONG_STATUS')).toContain('결제 완료');
+		expect(shipMessage('WRONG_STATUS')).toContain('안 보낸 상품');
+		expect(shipMessage('BAD_MODE')).toBe('송장 입력인지 정정인지 알 수 없어요');
+		expect(shipMessage('STALE_BOX')).toBe('그사이 이 송장이 바뀌었어요 · 새로고침해 주세요');
+		expect(shipMessage('BOX_DELIVERED')).toContain('배송 완료된 상자');
 		expect(shipMessage('nope')).toBe('잠시 후 다시 시도해주세요');
 	});
 });
@@ -58,12 +59,6 @@ describe('RPC 파서', () => {
 		expect(parseShipResult({ ok: true })).toEqual({ ok: false, code: 'BAD_RESULT' });
 		expect(parseShipResult('x')).toEqual({ ok: false, code: 'BAD_RESULT' });
 	});
-	it('parseShipRows — id·code 없는 행은 건너뜀', () => {
-		const rows = parseShipRows([{ id: 'o', code: 'myr1001', status: 'PAID', buyer_name: '홍', recipient: '홍', order_name: '상품 A', amount: 20000, lines: 1, paid_at: 'p', created_at: 'c', courier: null, tracking_no: null, shipped_at: null }, { code: 'x' }, 'junk']);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({ code: 'myr1001', amount: 20000, lines: 1, courier: null });
-		expect(parseShipRows(null)).toEqual([]);
-	});
 });
 
 describe('배송 완료 수동 기록(0088)', () => {
@@ -74,10 +69,8 @@ describe('배송 완료 수동 기록(0088)', () => {
 		expect(parseDeliverInput({ orderCode: 'myr1490', date: '11/09' })).toMatchObject({ ok: false, field: 'date' });
 		expect(parseDeliverInput({ orderCode: '주문' })).toMatchObject({ ok: false, field: 'orderCode' });
 	});
-	it('parseUndelivered — 택배 조회 링크 · 이벗 여부', () => {
-		const [l] = parseUndelivered([{ order_code: 'myr1493', item_id: 'i', product: '포도', option: '', qty: 1, seller: '@m', courier: 'CJ대한통운', tracking_no: '612300000001', shipped_at: '2026-11-01T00:00:00Z', days: 9, ebut: false }]);
-		expect([l.orderCode, l.days, l.ebut, !!l.trackUrl]).toEqual(['myr1493', 9, false, true]);
-		expect(parseUndelivered([{ bad: 1 }, null])).toEqual([]);
+	it('deliverMessage — 거절 문구', () => {
 		expect(deliverMessage('NOT_SHIPPED')).toContain('송장');
+		expect(deliverMessage('BAD_DATE')).toBe('배송일은 발송일 이후 · 오늘 이전이어야 해요');
 	});
 });

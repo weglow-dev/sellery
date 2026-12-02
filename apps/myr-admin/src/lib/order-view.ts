@@ -1,5 +1,5 @@
 /**
- * 운영 콘솔 주문 화면 — 서버 응답(0133 `myr_app_admin_orders` · `myr_app_admin_order`)을 화면 모양으로(목록 · 상세 · 처리 이력).
+ * 운영 콘솔 주문 화면 — 서버 응답(0133 `myr_app_admin_orders` · `myr_app_admin_order`)을 화면 모양으로(목록 · 상세 · 처리 이력 · 0134 송장 · 배송 완료 창 문구).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/order-view.test.ts`.
  * 판정(탭 · 배송 완료 예외 · 발송 날 수 · 배송 준비 중 · 버튼 · 가림 · 남은 금액)은 서버 `console` · 행 값을 그대로 쓰고, 여기서는 글자 · 칩만 고른다(백엔드 원칙 1).
  * 송장 상자 묶기는 고객 주문 화면과 같은 공용 `shipBoxes`(줄 JSON 도 같은 myr_order_item_json).
@@ -65,10 +65,10 @@ export type AdminOrderLog = {
 	at: string;
 	by: 'auto' | 'operator';
 	action: string;
-	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string };
+	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string; before?: string; before_courier?: string; delivered_at?: string };
 };
 /** 상세 줄 — 고객 화면과 같은 줄(OrderItem) + 운영 칸 */
-export type AdminOrderLine = OrderItem & { refundAmount: number; hasRefund: boolean; sellerId: string; ebut: boolean; overdue: boolean };
+export type AdminOrderLine = OrderItem & { refundAmount: number; hasRefund: boolean; sellerId: string; ebut: boolean; overdue: boolean; /** 배송 중인 대상 줄(0134 myr_line_in_transit) — 정정 창 고칠 상자 */ inTransit: boolean };
 export type AdminOrderClaim = { code: string; kind: 'refund' | 'exchange'; status: string; created_at: string };
 export type AdminOrderDetail = {
 	row: AdminOrderRow;
@@ -91,7 +91,8 @@ export function lineFromJson(v: unknown): AdminOrderLine | null {
 		hasRefund: o.has_refund === true,
 		sellerId: typeof o.seller_id === 'string' ? o.seller_id : '',
 		ebut: o.ebut === true,
-		overdue: o.overdue === true
+		overdue: o.overdue === true,
+		inTransit: o.in_transit === true
 	};
 }
 
@@ -214,6 +215,11 @@ export function detailView(d: AdminOrderDetail) {
 					? { text: '이벗 발주됨 · 오후 6시 송장 수집', tone: 'grey' as Tone }
 					: { text: '아직 입력하지 않았어요', tone: 'orange' as Tone }
 				: { text: '—', tone: 'plain' as Tone },
+		/** [송장 정정] 창의 고칠 상자 — 배송 중인 줄(서버 in_transit)의 상자만 · 송장 칸과 같은 순서 · 고른 상자의 송장을 서버로(0134 fix from).
+		 *  배송 완료된 상자는 빠진다(받은 상품에 배송 시작 메일이 다시 가지 않게 · 서버도 BOX_DELIVERED) */
+		fixBoxes: shipBoxes(d.lines.filter((l) => l.inTransit)).boxes.map((b) => ({ carrier: b.courier ?? '택배', tracking: b.trackingNo, names: b.names.join(', ') })),
+		/** 송장 입력 창 안내 — 이벗에 이미 발주된 주문(배송 준비 중 · 18시 이벗 송장 수집이 그 송장으로 바꿀 수 있다 · 2026-12-02 결정) */
+		ebutNote: k.preparing ? '이벗에 이미 발주된 주문이에요 · 이벗 송장이 오면 그 송장으로 바뀌어요' : null,
 		overdue: k.overdue
 			? {
 					title: '자동으로 배송 완료되지 않는 주문이에요',
@@ -249,6 +255,12 @@ export function orderLogText(e: Pick<AdminOrderLog, 'action' | 'detail'>): strin
 			return [d.qty !== undefined ? `${d.qty}개 환불` : '환불', won(d.amount ?? 0), d.reason ?? null].filter(Boolean).join(' · ');
 		case 'recipient_view':
 			return '수취인 정보 열람';
+		case 'ship':
+			return `송장 입력 · ${d.courier ?? '택배'} ${d.tracking_no ?? ''}`.trim();
+		case 'fix_ship':
+			return `송장 정정 · ${d.before_courier && d.before_courier !== d.courier ? `${d.before_courier} ` : ''}${d.before ?? ''} → ${d.courier && d.before_courier !== d.courier ? `${d.courier} ` : ''}${d.tracking_no ?? ''}`;
+		case 'deliver':
+			return `배송 완료 기록 (${kstDay(d.delivered_at)})`;
 		default:
 			return e.action;
 	}
@@ -256,8 +268,16 @@ export function orderLogText(e: Pick<AdminOrderLog, 'action' | 'detail'>): strin
 /** 처리 이력 → 타임라인 줄(오래된 것부터 · 서버 순서 그대로) */
 export const orderLogView = (log: AdminOrderLog[]): LogEntry[] => log.map((e) => ({ at: kstStamp(e.at), text: orderLogText(e), who: e.by === 'operator' ? '운영' : '자동' }));
 
-/** 4-1b 전까지 쓰기 버튼 안내 */
-export const ORDER_NOT_YET = '송장 입력 · 배송 완료는 다음 단계에서 연결돼요';
+export type OrderDetailView = ReturnType<typeof detailView>;
+
+/** 오늘(한국 날짜 'YYYY-MM-DD') — 배송 완료 창의 처음 값 · 고를 수 있는 끝 날짜(최종 판정은 서버 myr_deliver_date_ok) */
+export const kstToday = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now);
+
+/** 배송 완료 거절 문구 — 날짜가 틀리면 서버가 준 발송 시각을 넣는다(0134 BAD_DATE + shipped_at) */
+export function deliverFailText(r: { code?: string; message?: string; shippedAt?: string | null }): string {
+	if (r.code === 'BAD_DATE' && r.shippedAt) return `배송일은 발송일(${kstDay(r.shippedAt)}) 이후 · 오늘 이전이어야 해요`;
+	return r.message ?? '잠시 후 다시 시도해주세요';
+}
 
 /** 홈 · 메뉴 숫자(0133 myr_app_admin_order_counts) */
 export type AdminOrderCounts = { overdue: number; overdueOldest: number | null };

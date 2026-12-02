@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailView, kstDay, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
+import { deliverFailText, detailView, kstDay, kstToday, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
 
 const con = (x: Partial<AdminOrderConsole> = {}): AdminOrderConsole => ({
 	tab: 'paid', can: { ship: true, fix_ship: false, deliver: false }, overdue: false, overdue_days: null, preparing: false, claim: null, partial_refund: false, net: 54000, ...x
@@ -15,7 +15,7 @@ const line = (x: Record<string, unknown> = {}): AdminOrderLine =>
 	lineFromJson({
 		id: 'i1', product_code: 'p1', name: '포도 젤리', option: '', qty: 1, unit_price: 32000, amount: 32000, status: 'PAID', refunded_qty: 0, valid: true,
 		tile: 'x', icon: 'jelly', creator: '민지', creator_handle: '@minji', ship_status: 'SHIPPING', courier: 'CJ대한통운', tracking_no: '561233449087', shipped_at: '2026-11-15T09:00:00Z',
-		left_qty: 1, live: true, refund_amount: 0, has_refund: false, seller_id: 's1', ebut: true, overdue: false, ...x
+		left_qty: 1, live: true, refund_amount: 0, has_refund: false, seller_id: 's1', ebut: true, overdue: false, in_transit: true, ...x
 	})!;
 const detail = (r: AdminOrderRow, x: Partial<AdminOrderDetail> = {}): AdminOrderDetail => ({
 	row: r,
@@ -162,7 +162,42 @@ describe('숫자 · 줄 읽기', () => {
 	});
 	it('줄 — 운영 칸', () => {
 		const l = line({ overdue: true, ebut: false, has_refund: true, refund_amount: 32000 });
-		expect([l.overdue, l.ebut, l.hasRefund, l.refundAmount, l.sellerId]).toEqual([true, false, true, 32000, 's1']);
+		expect([l.overdue, l.ebut, l.hasRefund, l.refundAmount, l.sellerId, l.inTransit]).toEqual([true, false, true, 32000, 's1', true]);
 		expect(lineFromJson(null)).toBeNull();
+	});
+});
+
+describe('쓰기 창(0134) — 안내 · 거절 문구 · 처리 기록 글자', () => {
+	it('정정 창의 고칠 상자 — 송장 칸 상자 그대로(같은 순서 · 담긴 상품)', () => {
+		const two = [line(), line({ id: 'i2', name: '레몬 스틱', tracking_no: '999988887777', courier: '한진택배' })];
+		expect(detailView(detail(row(), { lines: two })).fixBoxes).toEqual([
+			{ carrier: 'CJ대한통운', tracking: '561233449087', names: '포도 젤리' },
+			{ carrier: '한진택배', tracking: '999988887777', names: '레몬 스틱' }
+		]);
+		expect(detailView(detail(row())).fixBoxes).toEqual([{ carrier: 'CJ대한통운', tracking: '561233449087', names: '포도 젤리' }]);
+		expect(detailView(detail(row(), { lines: [line({ tracking_no: null, courier: null, ship_status: 'PAID' })] })).fixBoxes).toEqual([]);
+		// 배송 완료된 상자(서버 in_transit false)는 빠진다
+		const mixed = [line({ in_transit: false, ship_status: 'DELIVERED' }), line({ id: 'i2', name: '레몬 스틱', tracking_no: '999988887777', courier: '한진택배' })];
+		expect(detailView(detail(row(), { lines: mixed })).fixBoxes).toEqual([{ carrier: '한진택배', tracking: '999988887777', names: '레몬 스틱' }]);
+		expect(detailView(detail(row(), { lines: mixed })).ship).toHaveLength(2);
+	});
+	it('배송 준비 중 주문이면 송장 입력 창에 이벗 안내', () => {
+		expect(detailView(detail(row({ console: con({ preparing: true }) }))).ebutNote).toBe('이벗에 이미 발주된 주문이에요 · 이벗 송장이 오면 그 송장으로 바뀌어요');
+		expect(detailView(detail(row())).ebutNote).toBeNull();
+	});
+	it('오늘 — 한국 날짜', () => {
+		expect(kstToday(new Date('2026-12-01T15:30:00Z'))).toBe('2026-12-02');
+		expect(kstToday(new Date('2026-12-01T14:59:00Z'))).toBe('2026-12-01');
+	});
+	it('배송 완료 거절 — 날짜가 틀리면 서버가 준 발송일', () => {
+		expect(deliverFailText({ code: 'BAD_DATE', message: '배송일은 발송일 이후 · 오늘 이전이어야 해요', shippedAt: '2026-11-05T09:00:00Z' })).toBe('배송일은 발송일(11월 5일) 이후 · 오늘 이전이어야 해요');
+		expect(deliverFailText({ code: 'NOT_SHIPPED', message: '배송 중인 줄이 없어요 — 먼저 송장을 넣어 주세요' })).toBe('배송 중인 줄이 없어요 — 먼저 송장을 넣어 주세요');
+		expect(deliverFailText({})).toBe('잠시 후 다시 시도해주세요');
+	});
+	it('처리 기록 글자 — 송장 입력 · 정정 · 배송 완료 기록', () => {
+		expect(orderLogText({ action: 'ship', detail: { courier: 'CJ대한통운', tracking_no: '561200001001' } })).toBe('송장 입력 · CJ대한통운 561200001001');
+		expect(orderLogText({ action: 'fix_ship', detail: { courier: 'CJ대한통운', tracking_no: '561200009999', before: '561200001001', before_courier: 'CJ대한통운' } })).toBe('송장 정정 · 561200001001 → 561200009999');
+		expect(orderLogText({ action: 'fix_ship', detail: { courier: '한진택배', tracking_no: '441000001001', before: '561200001001', before_courier: 'CJ대한통운' } })).toBe('송장 정정 · CJ대한통운 561200001001 → 한진택배 441000001001');
+		expect(orderLogText({ action: 'deliver', detail: { delivered_at: '2026-11-16T03:00:00Z', lines: 1 } })).toBe('배송 완료 기록 (11월 16일)');
 	});
 });

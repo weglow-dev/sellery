@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(314);
+select plan(318);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -498,9 +498,14 @@ insert into _rules (label, pat, allowed) values
   ('부분 환불 주문(상태 PARTIAL_REFUNDED)',           $p$status\s*=\s*'PARTIAL_REFUNDED'$p$,                                   '{myr_order_status_partial_refunded}'),
   ('토스 취소 기록(raw_cancel.cancels) 읽기',          $p$raw_cancel\s*->\s*'cancels'$p$,                                       '{myr_order_toss_cancels}'),
   ('운영 주문 탭(배송 상태 → 탭)',                 $p$then\s+'delivered'\s+else\s+'paid'$p$,                                  '{myr_admin_order_tab_of}'),
-  ('운영 주문 버튼(송장 입력 · 정정 · 배송 완료)',   $p$'fix_ship'\s*,$p$,                                                     '{myr_admin_order_can}'),
+  ('운영 주문 버튼(송장 입력 · 정정 · 배송 완료)',   $p$'fix_ship'\s*,\s*public\.myr_order_status_open$p$,                                                     '{myr_admin_order_can}'),
   ('연락처 가림(010-****-1234)',                    $p$'-\*\*\*\*-'$p$,                                                    '{myr_mask_phone}'),
   ('주소 가림(앞 두 낱말 + ****)',                  $p$' \*\*\*\*'$p$,                                                     '{myr_mask_address}'),
+  -- 0134 운영 콘솔 주문 쓰기
+  ('배송 중 줄의 가장 이른 발송 시각',               $p$min\(i\.shipped_at\)\s+from$p$,                                         '{myr_order_first_shipped_at}'),
+  ('배송 완료일(발송일 이후 · 오늘 이전)',            $p$myr_kst_date\(p_at\)\s*>=$p$,                                            '{myr_deliver_date_ok}'),
+  ('배송 중인 대상 줄(대상 줄 + 배송중)',              $p$myr_line_ship_work\([^)]*\)\s+and\s+public\.myr_ship_status_shipping|myr_ship_status_shipping\([^)]*\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_line_in_transit}'),
+  ('그 택배사 · 송장을 단 대상 줄이 있다(상자 하나)',  $p$i\.tracking_no\s*=\s*\w+\s+and\s+i\.courier\s*=$p$,                       '{myr_order_has_box}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok

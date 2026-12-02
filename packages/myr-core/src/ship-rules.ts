@@ -1,4 +1,4 @@
-/** 발송 처리(운송장) 순수 규칙 — 운영 API `/api/ops/ship` 의 본문 검증 · RPC 파서 · 문구 · 배송 조회 URL (테스트 src/test/ship-rules.test.ts · 0069).
+/** 발송 처리(운송장) 순수 규칙 — 운영 콘솔 `/api/orders/[code]/ship` · `/deliver`(0134) 의 본문 검증 · RPC 파서 · 문구 · 배송 조회 URL (테스트 src/test/ship-rules.test.ts).
  *  택배사 목록은 0069 RPC 와 같은 5곳(packages/db/src/carriers.ts 복사 · 한글명이 키). Svelte·DB import 없음. */
 import { ORDER_CODE_RE } from './checkout-rules';
 
@@ -55,28 +55,16 @@ export function parseShipResult(json: unknown): ShipResult {
 
 export const SHIP_MESSAGES: Record<string, string> = {
 	NOT_FOUND: '주문을 찾을 수 없어요',
-	WRONG_STATUS: '결제 완료(또는 부분 환불) 상태의 주문만 발송 처리할 수 있어요',
+	WRONG_STATUS: '지금 이 주문에는 할 수 없어요 — 송장 입력은 아직 안 보낸 상품이 있을 때 · 정정은 배송 중일 때',
+	BAD_MODE: '송장 입력인지 정정인지 알 수 없어요',
+	STALE_BOX: '그사이 이 송장이 바뀌었어요 · 새로고침해 주세요',
+	BOX_DELIVERED: '이미 배송 완료된 상자예요 · 배송 중인 상자만 정정할 수 있어요',
 	BAD_COURIER: `택배사는 ${COURIERS.join(' · ')} 중 하나예요`,
 	BAD_TRACKING: '운송장 번호는 숫자 8~30자리예요',
 	NO_SERVICE_KEY: '발송 처리가 아직 설정되지 않았어요',
 	DB_ERROR: '잠시 후 다시 시도해주세요'
 };
 export const shipMessage = (code: string): string => SHIP_MESSAGES[code] ?? SHIP_MESSAGES.DB_ERROR;
-
-/** 발송 대기/완료 목록 행(0069 ship_pending · 0077 + shipStatus · preparing) */
-export type ShipRow = { id: string; code: string; status: string; buyerName: string; recipient: string; orderName: string; amount: number; lines: number; paidAt: string | null; createdAt: string; courier: string | null; trackingNo: string | null; shippedAt: string | null; shipStatus: string | null; preparing: number };
-export function parseShipRows(json: unknown): ShipRow[] {
-	if (!Array.isArray(json)) return [];
-	const out: ShipRow[] = [];
-	for (const v of json) {
-		const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-		if (!o || typeof o.id !== 'string' || typeof o.code !== 'string') continue;
-		const s = (k: string): string | null => (typeof o[k] === 'string' ? (o[k] as string) : null);
-		const n = (k: string): number => (typeof o[k] === 'number' ? (o[k] as number) : 0);
-		out.push({ id: o.id, code: o.code, status: s('status') ?? '', buyerName: s('buyer_name') ?? '', recipient: s('recipient') ?? '', orderName: s('order_name') ?? '', amount: n('amount'), lines: n('lines'), paidAt: s('paid_at'), createdAt: s('created_at') ?? '', courier: s('courier'), trackingNo: s('tracking_no'), shippedAt: s('shipped_at'), shipStatus: s('ship_status'), preparing: n('preparing') });
-	}
-	return out;
-}
 
 /* ---------------- 배송 완료 수동 기록(0088) — 운영이 택배사 조회로 확인한 뒤 · 정산(0087)의 대상이 된다 ---------------- */
 
@@ -97,49 +85,9 @@ export function parseDeliverInput(raw: unknown): { ok: true; input: DeliverInput
 export const DELIVER_MESSAGES: Record<string, string> = {
 	NOT_FOUND: '주문을 찾을 수 없어요',
 	WRONG_STATUS: '결제 완료(또는 부분 환불) 상태의 주문만 배송 완료로 바꿀 수 있어요',
-	NOT_SHIPPED: '배송중인 줄이 없어요 — 먼저 송장을 기록해 주세요',
-	BAD_DATE: '배송일은 결제일 이후 · 오늘 이전이어야 해요',
+	NOT_SHIPPED: '배송 중인 줄이 없어요 — 먼저 송장을 넣어 주세요',
+	BAD_DATE: '배송일은 발송일 이후 · 오늘 이전이어야 해요',
 	NO_SERVICE_KEY: '배송 완료 기록이 아직 설정되지 않았어요',
 	DB_ERROR: '잠시 후 다시 시도해주세요'
 };
 export const deliverMessage = (code: string): string => DELIVER_MESSAGES[code] ?? DELIVER_MESSAGES.DB_ERROR;
-
-/** 배송 완료가 없는 배송중 줄(myr_app_admin_undelivered) */
-export type UndeliveredRow = {
-	orderCode: string;
-	itemId: string;
-	product: string;
-	option: string;
-	qty: number;
-	seller: string;
-	courier: string | null;
-	trackingNo: string | null;
-	shippedAt: string | null;
-	days: number;
-	ebut: boolean;
-	trackUrl: string | null;
-};
-export function parseUndelivered(json: unknown): UndeliveredRow[] {
-	if (!Array.isArray(json)) return [];
-	return json
-		.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as Record<string, unknown>).order_code === 'string')
-		.map((x) => {
-			const s = (k: string): string => (typeof x[k] === 'string' ? (x[k] as string) : '');
-			const courier = s('courier') || null;
-			const trackingNo = s('tracking_no') || null;
-			return {
-				orderCode: s('order_code'),
-				itemId: s('item_id'),
-				product: s('product'),
-				option: s('option'),
-				qty: Number(x.qty) || 0,
-				seller: s('seller'),
-				courier,
-				trackingNo,
-				shippedAt: s('shipped_at') || null,
-				days: Number(x.days) || 0,
-				ebut: x.ebut === true,
-				trackUrl: courier && trackingNo ? trackingUrl(courier, trackingNo) : null
-			};
-		});
-}

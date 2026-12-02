@@ -19,26 +19,6 @@ export function parseArgs(argv) {
   return { cmd, args, flags };
 }
 
-/** 줄마다 `주문번호,택배사,운송장` — 머리줄(주문번호/order 로 시작)·빈 줄은 건너뜀 · 탭 구분도 허용 · 따옴표 제거. 빈 칸이 있으면 problems */
-export function parseShipCsv(text) {
-  const rows = [];
-  const problems = [];
-  const lines = String(text ?? "").split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].trim();
-    if (!raw) continue;
-    const cells = raw.split(/[,\t]/).map((c) => c.trim().replace(/^"|"$/g, ""));
-    if (i === 0 && /^(주문번호|order)/i.test(cells[0] ?? "")) continue;
-    const [orderCode, courier, trackingNo] = cells;
-    if (!orderCode || !courier || !trackingNo) {
-      problems.push(`${i + 1}행: 주문번호,택배사,운송장 세 칸이 필요해요 — "${raw}"`);
-      continue;
-    }
-    rows.push({ line: i + 1, orderCode, courier, trackingNo });
-  }
-  return { rows, problems };
-}
-
 const pad = (s, n) => {
   const str = String(s ?? "");
   // 한글은 2칸으로 센다
@@ -46,24 +26,6 @@ const pad = (s, n) => {
   return str + " ".repeat(Math.max(0, n - width));
 };
 const kst = (iso) => (iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : "-");
-
-/** 줄 배송 상태(0077) → 한국어 */
-export const SHIP_KO = { PAID: "결제완료", PREPARING: "배송준비중", SHIPPING: "배송중", DELIVERED: "배송완료" };
-const shipKo = (o) => SHIP_KO[o.shipStatus] ?? o.status;
-
-/** 발송 대기/완료 표 — 주소는 싣지 않는다(수취인 이름까지) · 상태 칸은 줄 배송 상태(0077 · 없으면 주문 상태) */
-export function formatOrdersTable(orders, shipped = false) {
-  if (!orders.length) return "  (없음)";
-  const head = shipped
-    ? `  ${pad("주문번호", 10)} ${pad("발송", 12)} ${pad("수취인", 10)} ${pad("택배사", 10)} ${pad("운송장", 16)} ${pad("상태", 16)} 상품`
-    : `  ${pad("주문번호", 10)} ${pad("결제", 12)} ${pad("수취인", 10)} ${pad("줄", 3)} ${pad("금액", 9)} ${pad("상태", 16)} 상품`;
-  const body = orders.map((o) =>
-    shipped
-      ? `  ${pad(o.code.toUpperCase(), 10)} ${pad(kst(o.shippedAt), 12)} ${pad(o.recipient || o.buyerName, 10)} ${pad(o.courier ?? "-", 10)} ${pad(o.trackingNo ?? "-", 16)} ${pad(shipKo(o), 16)} ${o.orderName}`
-      : `  ${pad(o.code.toUpperCase(), 10)} ${pad(kst(o.paidAt), 12)} ${pad(o.recipient || o.buyerName, 10)} ${pad(o.lines, 3)} ${pad(`₩${Number(o.amount).toLocaleString("ko-KR")}`, 9)} ${pad(shipKo(o), 16)} ${o.orderName}`
-  );
-  return [head, ...body].join("\n");
-}
 
 /** 배송준비중 대상(0077 prepare_candidates) 표 — 주문번호 · 결제 · 수취인 · 상품 × 수량 */
 export function formatPrepareTable(lines) {
