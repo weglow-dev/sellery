@@ -3,7 +3,7 @@
  *  화면(routes · components)은 여기서 받은 이름 · 칩 · 안내 · 버튼 목록 · 건수만 그린다 — 화면에서 상태를 다시 판정하지 않는다. */
 import { products } from './products.svelte';
 import { cs } from './cs.svelte';
-import { orders } from './orders.svelte';
+import { orderCounts } from '../order-counts.svelte';
 import { settle } from './settle.svelte';
 import { talk } from '../talk-counts.svelte';
 import { NOW, ME, OTHER_COUNTS, seedCreators, seedPayouts, seedProvider, seedTaxes } from './seed';
@@ -587,7 +587,7 @@ class MockServer {
 		return {
 			products: { n: products.counts.newReview + products.counts.revReview, hot: false },
 			creators: { n: c.settleWait + o.creators.inviteAsk, hot: false },
-			orders: { n: orders.counts.ebutFail, hot: orders.counts.ebutFail > 0 },
+			orders: { n: orderCounts.counts.ebutFail, hot: orderCounts.counts.ebutFail > 0 },
 			cs: { n: cs.counts.inqOpen + cs.counts.pending + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail, hot: cs.counts.inqLate + cs.counts.creatorLate + cs.counts.refundRetry + cs.counts.pickupFail > 0 },
 			talk: { n: talk.counts.waiting, hot: false },
 			settle: { n: settle.counts.noMfg, hot: false },
@@ -631,8 +631,9 @@ class MockServer {
 				chip('수정 심사', pc.revReview, 'orange', '/products?tab=review')
 			]),
 			row('orders', '주문 · 배송', 'm_orders', '/orders', [
-				chip('이벗 발주 실패', orders.counts.ebutFail, 'red', '/orders?tab=paid'),
-				chip('배송 완료 예외', orders.counts.noDelivered, 'orange', '/orders?tab=shipping')
+				chip('이벗 발주 실패', orderCounts.counts.ebutFail, 'red', '/orders?tab=paid'),
+				// 일부 줄만 보낸 주문(남은 줄은 결제 완료 탭)도 예외일 수 있어 전체 탭으로 연다(시안은 배송 중 탭 · 2026-12-02)
+				chip('배송 완료 예외', orderCounts.counts.noDelivered, 'orange', '/orders?tab=all')
 			]),
 			row('cs', 'CS', 'm_claims', '/cs', [
 				chip('환불 실패', cs.counts.refundRetry, 'red', '/cs?tab=refunds'),

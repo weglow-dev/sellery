@@ -40,8 +40,8 @@ select is((select jsonb_object_agg(e ->> 'goods_name', (e ->> 'qty')::int) from 
 -- 송장 동기화 후보 = 이벗 등록된 배송준비중 · 배송중 대상 줄(a3 · a4)
 select is((select jsonb_agg(e ->> 'item_id' order by e ->> 'item_id') from jsonb_array_elements(public.myr_app_admin_ship_sync_candidates()) e where e ->> 'order_id' = '00000000-0000-4000-8000-00000000fb31'),
           '["00000000-0000-4000-8000-00000000fb43", "00000000-0000-4000-8000-00000000fb44"]'::jsonb, '송장 동기화 후보 a3 · a4');
--- 배송 완료 누락 = 5일 넘게 배송중인 대상 줄(a4)
-select is((select jsonb_agg(e ->> 'item_id') from jsonb_array_elements(public.myr_app_admin_undelivered(5)) e where e ->> 'seller' = '@pgtap.shipwork'),
+-- 배송 완료 누락 = 예외 기준(0133 myr_line_deliver_overdue)을 넘긴 대상 줄(a4) — a4 는 이벗 송장이라 자동 배송 완료(10일)를 하루 넘겨야 해서 기준 시각을 4일 뒤로(발송 12일)
+select is((select jsonb_agg(e ->> 'item_id') from jsonb_array_elements(public.myr_app_admin_undelivered(now() + interval '4 days')) e where e ->> 'seller' = '@pgtap.shipwork'),
           '["00000000-0000-4000-8000-00000000fb44"]'::jsonb, '배송 완료 누락 a4');
 -- 발송 대기 = 출고 전 대상 줄이 있는 열린 주문(A · B) · 줄 수 · 배송준비중 수는 대상 줄만(A: a1 · a3 · a4 / 배송준비중 a3)
 select is((select jsonb_object_agg(e ->> 'code', jsonb_build_array((e ->> 'lines')::int, (e ->> 'preparing')::int)) from jsonb_array_elements(public.myr_app_admin_ship_pending(1000, false)) e where e ->> 'code' like 'pgtap-sw-%'),

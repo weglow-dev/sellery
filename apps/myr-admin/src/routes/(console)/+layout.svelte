@@ -7,6 +7,7 @@
 	import TopNav from '$lib/components/TopNav.svelte';
 	import Toast from '$lib/components/Toast.svelte';
 	import { products } from '$lib/mock/products.svelte';
+	import { orderCounts } from '$lib/order-counts.svelte';
 	import { talk } from '$lib/talk-counts.svelte';
 
 	let { data, children } = $props();
@@ -14,6 +15,7 @@
 	$effect.pre(() => {
 		products.real = data.productCounts;
 		talk.real = data.talkCounts;
+		orderCounts.real = data.orderCounts;
 	});
 	let main: HTMLElement | undefined = $state();
 

@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import { detailView, kstDay, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
+
+const con = (x: Partial<AdminOrderConsole> = {}): AdminOrderConsole => ({
+	tab: 'paid', can: { ship: true, fix_ship: false, deliver: false }, overdue: false, overdue_days: null, preparing: false, claim: null, partial_refund: false, net: 54000, ...x
+});
+const row = (x: Partial<AdminOrderRow> = {}): AdminOrderRow => ({
+	id: 'o1', code: 'myr1534', status: 'PAID', paid_at: '2026-11-17T00:48:00Z', created_at: '2026-11-17T00:48:00Z', deposit_due_at: null,
+	amount: 54000, refund_amount: 0, buyer: '강*아',
+	first: { name: '포도 젤리', option: '', qty: 1, tile: null, icon: 'jelly', thumb_url: null }, more: 1,
+	seller: { id: 's1', name: '민지', handle: '@minji' }, seller_more: 0,
+	courier: null, tracking_no: null, shipped_at: null, delivered_at: null, refunded_at: null, console: con(), ...x
+});
+const line = (x: Record<string, unknown> = {}): AdminOrderLine =>
+	lineFromJson({
+		id: 'i1', product_code: 'p1', name: '포도 젤리', option: '', qty: 1, unit_price: 32000, amount: 32000, status: 'PAID', refunded_qty: 0, valid: true,
+		tile: 'x', icon: 'jelly', creator: '민지', creator_handle: '@minji', ship_status: 'SHIPPING', courier: 'CJ대한통운', tracking_no: '561233449087', shipped_at: '2026-11-15T09:00:00Z',
+		left_qty: 1, live: true, refund_amount: 0, has_refund: false, seller_id: 's1', ebut: true, overdue: false, ...x
+	})!;
+const detail = (r: AdminOrderRow, x: Partial<AdminOrderDetail> = {}): AdminOrderDetail => ({
+	row: r,
+	order: { payment_method: '카드', items_amount: 54000, shipping_fee: 0, net: 54000, refund_reason: null, memo: null },
+	recipient: { name: '강*아', phone: '010-****-7780', address: '서울 마포구 ****' },
+	lines: [line()],
+	claims: [],
+	log: [],
+	...x
+});
+
+describe('공통 글자', () => {
+	it('한국 날짜', () => {
+		expect(kstDay('2026-11-16T15:30:00Z')).toBe('11월 17일');
+		expect(kstDay(null)).toBe('—');
+	});
+	it('상태 칩 — 서버 탭 그대로 · 배송 준비 중 · 취소', () => {
+		expect(statusChip(con())).toEqual({ label: '결제 완료', tone: 'orange' });
+		expect(statusChip(con({ preparing: true }))).toEqual({ label: '배송 준비 중', tone: 'orange' });
+		expect(statusChip(con({ tab: 'shipping' }))).toEqual({ label: '배송 중', tone: 'mint' });
+		expect(statusChip(con({ tab: null }))).toEqual({ label: '주문 취소', tone: 'grey' });
+	});
+});
+
+describe('목록 — 칩 · 메타 · 제목 · 설명은 서버 값으로', () => {
+	const list = (rows: AdminOrderRow[]) => listView({ tabs: { paid: 2, wait: 1, shipping: 3, delivered: 4, refunded: 0, all: 10 }, rows });
+	it('탭 이름 · 숫자는 서버 숫자', () => {
+		expect(list([]).tabs).toEqual([
+			{ id: 'paid', name: '결제 완료', count: 2 },
+			{ id: 'wait', name: '입금 대기', count: 1 },
+			{ id: 'shipping', name: '배송 중', count: 3 },
+			{ id: 'delivered', name: '배송 완료', count: 4 },
+			{ id: 'refunded', name: '환불', count: 0 },
+			{ id: 'all', name: '전체', count: 10 }
+		]);
+		expect(list([]).empty).toBe('해당하는 주문이 없어요');
+	});
+	it('결제 완료 줄 — 첫 상품 외 N개 · 주문번호 대문자 · 송장 입력 전', () => {
+		const r = list([row()]).rows[0];
+		expect(r.meta).toBe('MYR1534 · 11월 17일 결제 · 강*아');
+		expect(r.title).toBe('포도 젤리 외 1개');
+		expect(r.sub).toBe('민지 · 송장 입력 전');
+		expect(r.right).toBe('₩54,000');
+		expect(r.href).toBe('/orders/myr1534');
+	});
+	it('한 줄이면 × 수량 · 크리에이터 여럿이면 외 N명 · 배송 준비 중', () => {
+		const r = list([row({ more: 0, first: { name: '레몬 스틱', option: '', qty: 3, tile: null, icon: 'stick', thumb_url: null }, seller_more: 1, console: con({ preparing: true }) })]).rows[0];
+		expect(r.title).toBe('레몬 스틱 × 3');
+		expect(r.sub).toBe('민지 외 1명 · 이벗 발주됨 · 송장 대기');
+		expect(r.chips[0].label).toBe('배송 준비 중');
+	});
+	it('배송 완료 예외 칩 — 발송 N일째는 서버 날 수', () => {
+		const r = list([row({ courier: '한진택배', tracking_no: '441022317765', console: con({ tab: 'shipping', overdue: true, overdue_days: 7 }) })]).rows[0];
+		expect(r.chips).toEqual([{ label: '배송 중', tone: 'mint' }, { label: '배송 완료 예외 · 발송 7일째', tone: 'red' }]);
+		expect(r.sub).toBe('민지 · 한진택배 441022317765');
+	});
+	it('입금 대기 — 주문일 · 입금 기한', () => {
+		const r = list([row({ paid_at: null, deposit_due_at: '2026-11-18T14:59:00Z', console: con({ tab: 'wait' }) })]).rows[0];
+		expect(r.meta).toBe('MYR1534 · 11월 17일 주문 · 강*아');
+		expect(r.sub).toBe('민지 · 11월 18일까지 입금');
+	});
+	it('부분 환불 · 교환/환불 요청 칩', () => {
+		const r = list([row({ console: con({ tab: 'delivered', partial_refund: true, claim: 'progress' }) })]).rows[0];
+		expect(r.chips.map((c) => c.label)).toEqual(['배송 완료', '교환 · 환불 요청', '부분 환불']);
+		expect(list([row({ console: con({ tab: 'refunded' }) })]).rows[0].chips.map((c) => c.label)).toEqual(['환불']);
+	});
+});
+
+describe('상세 — 버튼 · 송장 · 예외 · 가림', () => {
+	it('버튼은 서버 can 그대로', () => {
+		expect(detailView(detail(row())).actions).toEqual(['ship']);
+		expect(detailView(detail(row({ console: con({ tab: 'shipping', can: { ship: false, fix_ship: true, deliver: true } }) }))).actions).toEqual(['fixShip', 'delivered']);
+		expect(detailView(detail(row({ console: con({ tab: 'delivered', can: { ship: false, fix_ship: false, deliver: false } }) }))).actions).toEqual([]);
+	});
+	it('송장 상자 — 공용 shipBoxes · 배송 완료 칸은 주문 값 · 예외면 빨강', () => {
+		const v = detailView(detail(row({ console: con({ tab: 'shipping', overdue: true, overdue_days: 12 }) })));
+		expect(v.ship).toEqual([{ carrier: 'CJ대한통운', tracking: '561233449087', shippedText: '11월 15일', names: null }]);
+		expect(v.done).toEqual({ text: '기록 없음 · 발송 12일째', tone: 'red' });
+		expect(v.overdue?.title).toBe('자동으로 배송 완료되지 않는 주문이에요');
+		expect(v.headChips.map((c) => c.label)).toEqual(['배송 중', '배송 완료 예외']);
+		expect(detailView(detail(row({ delivered_at: '2026-11-16T05:00:00Z', console: con({ tab: 'delivered' }) }))).done).toEqual({ text: '11월 16일', tone: 'plain' });
+	});
+	it('송장이 둘이면 상자마다 담긴 상품', () => {
+		const v = detailView(detail(row(), { lines: [line(), line({ id: 'i2', name: '레몬 스틱', tracking_no: '999988887777' })] }));
+		expect(v.ship.map((b) => [b.tracking, b.names])).toEqual([
+			['561233449087', '포도 젤리'],
+			['999988887777', '레몬 스틱']
+		]);
+	});
+	it('송장 없음 — 결제 완료는 주황 · 배송 준비 중은 송장 수집 안내', () => {
+		const none = [line({ tracking_no: null, courier: null, ship_status: 'PAID' })];
+		expect(detailView(detail(row(), { lines: none })).noShip).toEqual({ text: '아직 입력하지 않았어요', tone: 'orange' });
+		expect(detailView(detail(row({ console: con({ preparing: true }) }), { lines: none })).noShip).toEqual({ text: '이벗 발주됨 · 오후 6시 송장 수집', tone: 'grey' });
+	});
+	it('수취인은 서버 가린 값 · 없으면 —', () => {
+		const v = detailView(detail(row(), { recipient: { name: '강*아', phone: null, address: '서울 마포구 ****' } }));
+		expect(v.recipient.map((r) => [r.k, r.masked, r.field])).toEqual([
+			['수취인', '강*아', 'name'],
+			['연락처', '—', 'phone'],
+			['주소', '서울 마포구 ****', 'address']
+		]);
+	});
+	it('부분 환불 — 남은 금액은 서버 net · 줄 환불 수량', () => {
+		const v = detailView(detail(row({ refund_amount: 32000, console: con({ tab: 'delivered', partial_refund: true, net: 22000 }) }), { lines: [line({ qty: 2, refunded_qty: 1, has_refund: true })] }));
+		expect(v.refund).toBe('환불 ₩32,000 · 남은 금액 ₩22,000');
+		expect(v.lines[0].qtyText).toBe('2개 · 환불 1');
+	});
+	it('크리에이터가 여럿이면 줄마다 크리에이터', () => {
+		const v = detailView(detail(row({ seller_more: 1 }), { lines: [line(), line({ id: 'i2', name: '레몬 스틱', creator: '하늘', creator_handle: '@haneul', seller_id: 's2' })] }));
+		expect(v.lines.map((l) => l.name)).toEqual(['포도 젤리 · 민지', '레몬 스틱 · 하늘']);
+		expect(v.creators).toBe('민지 @minji, 하늘 @haneul');
+	});
+});
+
+describe('처리 이력 — 서버 기록 그대로 글자만', () => {
+	it('자동 기록', () => {
+		expect(orderLogText({ action: 'paid', detail: { method: '카드', amount: 54000 } })).toBe('카드 결제 완료 · ₩54,000');
+		expect(orderLogText({ action: 'deposit_wait', detail: { due: '2026-11-18T14:59:00Z' } })).toBe('무통장 입금 주문 · 11월 18일까지 입금');
+		expect(orderLogText({ action: 'ebut_registered', detail: { lines: 2 } })).toBe('이벗 발주 · 배송 준비 중');
+		expect(orderLogText({ action: 'shipped', detail: { courier: '롯데택배', tracking_no: '238077145502', ebut: true } })).toBe('이벗 송장 수집 · 롯데택배 238077145502');
+		expect(orderLogText({ action: 'shipped', detail: { courier: '한진택배', tracking_no: '441022317765', ebut: false } })).toBe('송장 입력 · 한진택배 441022317765');
+		expect(orderLogText({ action: 'claim', detail: { code: 'r-0314', kind: 'exchange' } })).toBe('교환 요청 r-0314 접수');
+		expect(orderLogText({ action: 'refund', detail: { qty: 1, amount: 36000 } })).toBe('1개 환불 · ₩36,000');
+		// 토스 취소 기록(취소 한 번 = 한 줄)은 금액 · 사유
+		expect(orderLogText({ action: 'refund', detail: { amount: 30000, reason: '단순 변심' } })).toBe('환불 · ₩30,000 · 단순 변심');
+	});
+	it('운영 기록 · 모르는 동작', () => {
+		expect(orderLogText({ action: 'recipient_view', detail: {} })).toBe('수취인 정보 열람');
+		expect(orderLogText({ action: 'something_new', detail: {} })).toBe('something_new');
+	});
+	it('순서 그대로 · 누가', () => {
+		expect(orderLogView([{ at: '2026-11-17T00:48:00Z', by: 'auto', action: 'delivered', detail: {} }, { at: '2026-11-17T01:05:00Z', by: 'operator', action: 'recipient_view', detail: {} }])).toEqual([
+			{ at: '11월 17일 오전 9:48', text: '배송 완료', who: '자동' },
+			{ at: '11월 17일 오전 10:05', text: '수취인 정보 열람', who: '운영' }
+		]);
+	});
+});
+
+describe('숫자 · 줄 읽기', () => {
+	it('홈 숫자', () => {
+		expect(orderCountsFromJson({ overdue: 2, overdue_oldest: 12 })).toEqual({ overdue: 2, overdueOldest: 12 });
+		expect(orderCountsFromJson({ overdue: 0, overdue_oldest: null })).toEqual({ overdue: 0, overdueOldest: null });
+		expect(orderCountsFromJson(null)).toBeNull();
+	});
+	it('줄 — 운영 칸', () => {
+		const l = line({ overdue: true, ebut: false, has_refund: true, refund_amount: 32000 });
+		expect([l.overdue, l.ebut, l.hasRefund, l.refundAmount, l.sellerId]).toEqual([true, false, true, 32000, 's1']);
+		expect(lineFromJson(null)).toBeNull();
+	});
+});

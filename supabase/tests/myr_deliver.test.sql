@@ -5,7 +5,7 @@ select plan(15);
 select function_privs_are('public', 'myr_app_admin_deliver', '{text,timestamptz}'::text[], 'anon', '{}'::text[], 'anon 은 deliver 불가');
 select function_privs_are('public', 'myr_app_admin_deliver', '{text,timestamptz}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 deliver 불가');
 select function_privs_are('public', 'myr_app_admin_deliver', '{text,timestamptz}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 deliver 가능');
-select function_privs_are('public', 'myr_app_admin_undelivered', '{integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 undelivered 불가');
+select function_privs_are('public', 'myr_app_admin_undelivered', '{timestamptz}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 undelivered 불가');
 
 insert into public.sellers (id, name, handle, platform, active) values ('00000000-0000-4000-8000-0000000a8001', '민지 루틴', '@pgtap.dl1', 'instagram', true);
 insert into public.myr_products (id, code, seller_id, category, name, price, stock, status, icon)
@@ -19,9 +19,10 @@ values ('00000000-0000-4000-8000-0000000a8c01', '00000000-0000-4000-8000-0000000
        ('00000000-0000-4000-8000-0000000a8c02', '00000000-0000-4000-8000-0000000a8b01', '00000000-0000-4000-8000-0000000a8a01', '00000000-0000-4000-8000-0000000a8001', '포도 젤리', 1, 32000, 'SHIPPING', 'CJ대한통운', '612300000001', now() - interval '10 days'),
        ('00000000-0000-4000-8000-0000000a8c03', '00000000-0000-4000-8000-0000000a8b02', '00000000-0000-4000-8000-0000000a8a01', '00000000-0000-4000-8000-0000000a8001', '포도 젤리', 1, 32000, 'PREPARING', null, null, null);
 
-select ok((select bool_or(e ->> 'order_code' = 'pgtap-dl-1' and (e ->> 'days')::int >= 9 and e ->> 'ebut' = 'false') from jsonb_array_elements(public.myr_app_admin_undelivered(5)) e),
+select ok((select bool_or(e ->> 'order_code' = 'pgtap-dl-1' and (e ->> 'days')::int >= 9 and e ->> 'ebut' = 'false') from jsonb_array_elements(public.myr_app_admin_undelivered()) e),
           '배송중 10일 줄이 목록에 — 이벗 미등록 표시');
-select ok(not (select coalesce(bool_or(e ->> 'order_code' = 'pgtap-dl-1'), false) from jsonb_array_elements(public.myr_app_admin_undelivered(30)) e), 'days 보다 짧으면 목록에 없다');
+-- 0133 — 직접 입력 송장은 발송 5일째부터(myr_deliver_manual_days) · 기준 시각을 6일 앞으로 옮기면 발송 4일째라 없다
+select ok(not (select coalesce(bool_or(e ->> 'order_code' = 'pgtap-dl-1'), false) from jsonb_array_elements(public.myr_app_admin_undelivered(now() - interval '6 days')) e), '직접 입력 송장 발송 4일째는 목록에 없다');
 
 select is(public.myr_app_admin_deliver('nope', null) ->> 'code', 'NOT_FOUND', '없는 주문은 NOT_FOUND');
 select is(public.myr_app_admin_deliver('pgtap-dl-3', null) ->> 'code', 'WRONG_STATUS', '전액 환불 주문은 WRONG_STATUS');
