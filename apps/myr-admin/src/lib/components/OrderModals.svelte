@@ -1,11 +1,11 @@
 <script module lang="ts">
-	/** 주문 동작 모달을 여는 곳 — 주문 서랍 · 배송 완료 예외 줄 어디서든 같은 모달(화면마다 <OrderModals /> 하나).
-	 *  ship = 송장 입력(운영이 직접) · 정정(송장이 있으면 정정) · delivered = 배송 완료 기록 · refund = 예외 환불 */
-	export type OrderModalKind = 'ship' | 'delivered' | 'refund';
+	/** 주문 동작 창을 여는 곳 — 주문 상세 화면에 <OrderModals v={…} /> 하나.
+	 *  ship = 송장 입력(운영이 직접) · fix = 송장 정정 · delivered = 배송 완료 기록. 예외 환불은 교환 · 환불 단계에서 */
+	export type OrderModalKind = 'ship' | 'fix' | 'delivered';
 	class OrderModal {
-		open = $state<{ kind: OrderModalKind; id: string } | null>(null);
-		show(kind: OrderModalKind, id: string) {
-			this.open = { kind, id };
+		open = $state<OrderModalKind | null>(null);
+		show(kind: OrderModalKind) {
+			this.open = kind;
 		}
 		close() {
 			this.open = null;
@@ -16,72 +16,123 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { won } from '$lib/format';
-	import { CARRIERS, TODAY, orders } from '$lib/mock/orders.svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { COURIERS } from '@sellery/myr-core/ship-rules';
+	import { deliverFailText, kstToday, type OrderDetailView } from '$lib/order-view';
 	import { app } from '$lib/state.svelte';
-	import { INPUT, TEXTAREA } from '$lib/ui';
+	import { INPUT } from '$lib/ui';
 	import Field from './Field.svelte';
 	import Modal from './Modal.svelte';
 
-	/** 주문 동작 모달(§6-2 · §6-4 · 시안 2026-11-26) — 송장 입력/정정(택배사 고르기 + 운송장) · 배송 완료(실제 배송일 · 자동으로 끝나지 않는 주문만) · 예외 환불(사유 필수 · 한 번 더 확인).
-	 *  거절 문구 · 결과 문구는 서버(목) 값 — 거절이면 Modal 안에 보여 주고 닫지 않는다 */
+	/** 주문 동작 창(§6-2 · §6-4 · 시안 2026-11-26) — 송장 입력/정정(택배사 고르기 + 운송장) · 배송 완료(실제 배송일 · 자동으로 끝나지 않는 주문만).
+	 *  서버(0134 /api/orders/[code]/ship · /deliver)가 허용 · 형식 · 날짜를 최종 판정 — 거절이면 창 안에 문구를 보여 주고 닫지 않는다. 성공하면 상세를 다시 읽는다 */
+	let { v }: { v: OrderDetailView } = $props();
 	const m = $derived(orderModal.open);
-	const v = $derived(m ? orders.view(m.id) : undefined);
-	const fix = $derived(!!v?.ship);
+	const box = $derived(v.ship[0] ?? null);
+	// 정정은 고른 상자 하나 — 송장 칸 상자 그대로(같은 순서). 고른 상자의 송장을 서버로 보내 그 송장을 단 줄만 바꾼다(0134 fix from)
+	let pick = $state(0);
+	const fixBox = $derived(v.fixBoxes[pick] ?? v.fixBoxes[0] ?? null);
+	function choose(n: number) {
+		pick = n;
+		const b = v.fixBoxes[n];
+		if (!b) return;
+		carrier = (COURIERS as readonly string[]).includes(b.carrier) ? b.carrier : COURIERS[0];
+		tracking = b.tracking;
+	}
 
-	let carrier = $state('');
+	let carrier = $state<string>(COURIERS[0]);
 	let tracking = $state('');
-	let date = $state(TODAY);
-	let why = $state('');
+	let date = $state('');
 
 	$effect(() => {
 		if (!m) return;
 		untrack(() => {
-			carrier = v?.ship?.carrier ?? CARRIERS[0];
-			tracking = v?.ship?.tracking ?? '';
-			date = TODAY;
-			why = '';
+			carrier = COURIERS[0];
+			tracking = '';
+			date = kstToday();
+			if (m === 'fix') choose(0);
 		});
 	});
 
-	function done(r: { ok: boolean; msg: string }) {
-		if (!r.ok) return r.msg;
-		app.showToast(r.msg);
+	async function post(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; already?: boolean; code?: string; message?: string; shippedAt?: string | null }> {
+		try {
+			const r = await fetch(`/api/orders/${encodeURIComponent(v.code)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+			return await r.json();
+		} catch {
+			return { ok: false, message: '잠시 후 다시 시도해주세요' };
+		}
+	}
+	async function finish(msg: string) {
 		orderModal.close();
+		app.showToast(msg);
+		await invalidateAll();
+	}
+	async function saveShip(): Promise<string | void> {
+		const r = await post('ship', m === 'fix' ? { mode: 'fix', from: fixBox?.tracking, courier: carrier, trackingNo: tracking } : { mode: 'ship', courier: carrier, trackingNo: tracking });
+		if (!r.ok) return r.message ?? '잠시 후 다시 시도해주세요';
+		await finish(r.already ? '이미 같은 송장이에요' : m === 'fix' ? '송장을 정정했어요 · 고객에게 바뀐 운송장으로 알렸어요' : '송장을 저장했어요 · 배송 중으로 바뀌었어요');
+	}
+	async function saveDelivered(): Promise<string | void> {
+		const r = await post('deliver', { date });
+		if (!r.ok) return deliverFailText(r);
+		await finish(r.already ? '이미 배송 완료로 기록된 주문이에요' : `${v.title}을 배송 완료로 기록했어요`);
 	}
 	const close = () => orderModal.close();
 </script>
 
-{#if m?.kind === 'ship' && v}
-	<Modal title={fix ? '송장 정정' : '송장 입력'} desc="{v.id} · {v.recipient[0].masked}" ok={fix ? '정정' : '송장 저장'} info={fix ? '정정하면 고객에게 바뀐 운송장으로 다시 알려요' : '운영이 직접 등록하는 송장이에요 · 저장하면 주문이 배송 중으로 바뀌어요'} onclose={close} onok={() => done(orders.ship(v.id, carrier, tracking))}>
+{#if m === 'ship' || m === 'fix'}
+	<Modal
+		title={m === 'fix' ? '송장 정정' : '송장 입력'}
+		desc="{v.title} · {v.recipient[0].masked}"
+		ok={m === 'fix' ? '정정' : '송장 저장'}
+		info={m === 'fix' ? '정정하면 고객에게 바뀐 운송장으로 다시 알려요' : '운영이 직접 등록하는 송장이에요 · 아직 안 보낸 상품만 이 송장으로 배송 중이 돼요'}
+		disabled={!tracking.trim()}
+		onclose={close}
+		onok={saveShip}
+	>
+		{#if m === 'fix' && v.fixBoxes.length > 1}
+			<div class="flex flex-col gap-1.5">
+				<span class="text-[13px] font-semibold text-white/80">고칠 상자</span>
+				<div class="flex flex-wrap gap-1.5" role="group" aria-label="고칠 상자">
+					{#each v.fixBoxes as b, n (b.tracking)}
+						{@const on = pick === n}
+						<button type="button" aria-pressed={on} onclick={() => choose(n)} class="flex min-h-[52px] flex-col items-start justify-center rounded-xl border px-[15px] py-1.5 text-left transition-colors {on ? 'border-white/22 bg-[#2a2c33] text-fg' : 'border-white/10 text-white/60 hover:border-white/25 hover:text-white/85'}">
+							<span class="text-[13.5px] font-semibold tabular-nums">{b.carrier} {b.tracking}</span>
+							<span class="text-[12px] {on ? 'text-white/60' : 'text-white/45'}">{b.names}</span>
+						</button>
+					{/each}
+				</div>
+			</div>
+		{:else if m === 'fix' && fixBox}
+			<div class="flex items-center justify-between gap-3 text-[14px]">
+				<span class="font-semibold text-white/80">고칠 송장</span>
+				<span class="tabular-nums">{fixBox.carrier} {fixBox.tracking}</span>
+			</div>
+		{/if}
+		{#if v.ebutNote && m === 'ship'}
+			<p class="rounded-xl border border-[#ff9a66]/28 bg-[#ff9a66]/10 px-3.5 py-3 text-[13px] leading-[1.45] font-semibold text-[#ffb38a]">{v.ebutNote}</p>
+		{/if}
 		<div class="flex flex-col gap-1.5">
 			<span class="text-[13px] font-semibold text-white/80">택배사</span>
 			<div class="flex flex-wrap gap-1.5" role="group" aria-label="택배사">
-				{#each CARRIERS as c (c)}
+				{#each COURIERS as c (c)}
 					{@const on = carrier === c}
 					<button type="button" aria-pressed={on} onclick={() => (carrier = c)} class="h-[42px] rounded-xl border px-[15px] text-[13.5px] font-semibold transition-colors {on ? 'border-white/22 bg-[#2a2c33] text-fg' : 'border-white/10 text-white/60 hover:border-white/25 hover:text-white/85'}">{c}</button>
 				{/each}
 			</div>
 		</div>
 		<Field label="운송장">
-			<input bind:value={tracking} inputmode="numeric" class="{INPUT} tabular-nums" placeholder="숫자와 - 만 입력" />
+			<input bind:value={tracking} inputmode="numeric" class="{INPUT} tabular-nums" placeholder="숫자만 입력(- 는 있어도 돼요)" />
 		</Field>
 	</Modal>
-{:else if m?.kind === 'delivered' && v}
-	<Modal title="배송 완료" desc={v.ship ? `${v.id} · ${v.ship.carrier} ${v.ship.tracking}` : v.id} ok="배송 완료로 기록" info="배송 완료로 기록하면 이 주문이 그달 정산에 들어가요" onclose={close} onok={() => done(orders.markDelivered(v.id, date))}>
+{:else if m === 'delivered'}
+	<Modal title="배송 완료" desc={box ? `${v.title} · ${box.carrier} ${box.tracking}` : v.title} ok="배송 완료로 기록" info="배송 완료로 기록하면 이 주문이 그달 정산에 들어가요" disabled={!date} onclose={close} onok={saveDelivered}>
 		<Field label="실제 배송일" hint="택배 조회에서 확인한 날짜를 적어 주세요">
-			<input type="date" bind:value={date} max={TODAY} class={INPUT} />
+			<input type="date" bind:value={date} max={kstToday()} class={INPUT} />
 		</Field>
 		<ul class="flex flex-col gap-1 text-[13px] leading-[1.5] text-white/60">
 			<li class="flex gap-2"><span class="shrink-0 text-white/40" aria-hidden="true">•</span>택배사가 배송 완료를 알려 주거나 발송 10일이 지나면 자동으로 배송 완료돼요</li>
 			<li class="flex gap-2"><span class="shrink-0 text-white/40" aria-hidden="true">•</span>배송 완료 예외처럼 자동으로 끝나지 않는 주문만 택배 조회 후 기록해 주세요</li>
 		</ul>
-	</Modal>
-{:else if m?.kind === 'refund' && v}
-	<Modal title="예외 환불" desc="{v.id} · {won(v.amount)}" ok="환불" sure="정말 환불하기" danger info="정말 환불할까요? 결제 수단으로 {won(v.amount)}이 바로 환불돼요" infoTone="orange" disabled={!why.trim()} onclose={close} onok={() => done(orders.refundException(v.id, why))}>
-		<Field label="사유(필수)" count="{why.length}/200" hint="고객 환불 메일과 크리에이터 환불 메일에도 이 사유가 그대로 보여요">
-			<textarea bind:value={why} maxlength="200" rows="3" class={TEXTAREA} placeholder="고객에게 보여도 되는 말로 적어 주세요"></textarea>
-		</Field>
-		<p class="rounded-xl border border-danger/28 bg-danger/10 px-3.5 py-3 text-[13px] leading-[1.45] font-semibold text-danger-fg">교환 · 환불 요청 없이 운영이 바로 환불해요</p>
 	</Modal>
 {/if}

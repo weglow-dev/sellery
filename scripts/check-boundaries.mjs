@@ -265,8 +265,8 @@ const MYR_MIRROR_RULES = [
   {
     re: /\w*(?:[uU]nit|[pP]rice)\w*\s*\*\s*[\w.]*[qQ]ty\b|[\w.]*[qQ]ty\s*\*\s*[\w.]*(?:[uU]nit|[pP]rice)/,
     why: "단가 × 수량을 다시 계산 — 서버 견적 줄 lineAmount(myr_line_amount · 0115)를 쓴다",
-    // 운영 콘솔 UI 단계의 서버 흉내(목) — 주문 줄 · 요청 금액을 서버 자리에서 계산한다. 기능 단계에서 RPC 로 바뀌면 이 파일과 예외를 지운다
-    allow: ["apps/myr-admin/src/lib/mock/orders.svelte.ts", "apps/myr-admin/src/lib/mock/cs.svelte.ts"],
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 교환 · 환불 요청 금액을 서버 자리에서 계산한다. 기능 단계에서 RPC 로 바뀌면 이 파일과 예외를 지운다(주문 목은 0134 에서 지웠다)
+    allow: ["apps/myr-admin/src/lib/mock/cs.svelte.ts"],
   },
   { re: /\bqty\s*>\s*[\w.]*stockLeft\b|\bstockLeft\s*<\s*[\w.]*qty\b/, why: "재고 초과를 화면에서 판정 — 서버 견적 줄 overStock(myr_stock_short · 0115)을 쓴다" },
   { re: /\d+\s*만\s*원\s*이상\s*무료배송/, why: "무료배송 기준을 화면에 고정 — 서버 견적 freeOver(platform_settings myr_shipping · 0092)를 쓴다" },
@@ -300,12 +300,17 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0134 운영 콘솔 주문 쓰기 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /\b\w*[dD](?:ate|elivered)\w*\s*(<|>|<=|>=)\s*[\w.]*[sS]hipped\w*|\b\w*[sS]hipped\w*\s*(<|>|<=|>=)\s*[\w.]*[dD](?:ate|elivered)\w*/,
+    why: "배송 완료일이 발송일 뒤인지를 화면에서 판정 — 서버 거절 BAD_DATE + shipped_at(myr_deliver_date_ok · 0134)을 쓴다",
+  },
   // 0133 운영 콘솔 주문 읽기 — pgTAP 표의 같은 판정과 짝
   {
     re: /['"`]\d{3}-\*{4}-(\$\{|['"`]\s*\+)/,
     why: "연락처를 TS 에서 가림 — 서버 가린 값(myr_mask_phone · 0133 · 원문은 [보기] 때 서버가 열람 기록과 함께)을 쓴다",
-    // 운영 콘솔 UI 단계의 서버 흉내(목) — 크리에이터 · 주문 시드의 가린 연락처. 그 화면이 RPC 로 바뀌면 지운다(주문 목은 4-1b)
-    allow: ["apps/myr-admin/src/lib/mock/seed.ts", "apps/myr-admin/src/lib/mock/orders.svelte.ts"],
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 크리에이터 시드의 가린 연락처. 크리에이터 화면이 RPC 로 바뀌면 지운다
+    allow: ["apps/myr-admin/src/lib/mock/seed.ts"],
   },
   {
     re: /\bebut_?[rR]egistered_?[aA]t\b/,
@@ -318,7 +323,6 @@ const MYR_MIRROR_RULES = [
   {
     re: /\b(AUTO_DELIVER_DAYS|OVERDUE_DAYS)\b/,
     why: "배송 완료 예외 기준 날 수를 화면에 고정 — 서버 값 console.overdue · overdue_days(myr_line_deliver_overdue · 0133)를 쓴다",
-    allow: ["apps/myr-admin/src/lib/mock/orders.svelte.ts"],
   },
   // 0132 운영 처리 기록 — pgTAP 표의 같은 판정과 짝
   {

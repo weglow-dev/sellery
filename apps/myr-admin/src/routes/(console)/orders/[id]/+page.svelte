@@ -1,23 +1,22 @@
 <script lang="ts">
-	import { detailView, ORDER_NOT_YET } from '$lib/order-view';
-	import { app } from '$lib/state.svelte';
+	import { detailView } from '$lib/order-view';
 	import Chip from '$lib/components/Chip.svelte';
 	import DetailCard from '$lib/components/DetailCard.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import InfoRow from '$lib/components/InfoRow.svelte';
 	import MaskValue from '$lib/components/MaskValue.svelte';
+	import OrderModals, { orderModal } from '$lib/components/OrderModals.svelte';
 	import PanelBtn from '$lib/components/PanelBtn.svelte';
 	import Timeline from '$lib/components/Timeline.svelte';
 
 	/** 주문 상세 — docs/myr-admin-screens.md §6-2 (시안 "MYR Admin PC" · "MYR Admin" 주문 상세 · 2026-11-26 — 서랍 대신 전체 화면).
 	 *  머리(뒤로 · 주문번호 · 상태 · 배송 완료 예외 칩) · 왼쪽 주문 줄 · 수취인 · 결제 · 처리 이력
 	 *  / 오른쪽 고정 패널(송장 — 배송 완료 예외면 빨간 안내 상자 · [송장 입력] 또는 [송장 정정] [배송 완료]).
-	 *  읽기는 실데이터(0133 myr_app_admin_order · 글자는 lib/order-view.ts) · 버튼은 서버 can 그대로 — 쓰기(송장 입력 · 배송 완료)는 다음 단계(4-1b).
+	 *  읽기는 실데이터(0133 myr_app_admin_order · 글자는 lib/order-view.ts) · 버튼은 서버 can 그대로 · 창은 OrderModals(0134 /api/orders/[code]/ship · /deliver — 성공하면 다시 읽는다).
 	 *  예외 환불은 교환 · 환불 단계에서. 이벗 발주 실패 안내는 서버 기록이 생기면(작업 순서 14). 수취인 [보기]는 서버가 열람 기록을 남긴다 */
 	let { data } = $props();
 	const v = $derived(data.detail ? detailView(data.detail) : null);
 	const has = (a: string) => !!v?.actions.includes(a as never);
-	const notYet = () => app.showToast(ORDER_NOT_YET, 'error');
 	const COLS = 'grid-cols-[minmax(0,1fr)_auto_96px]';
 
 	// 수취인 원문 — 처음 [보기] 때 한 번만 서버에서 받는다(열람 기록 한 줄) · 세 칸이 같이 쓴다
@@ -69,11 +68,11 @@
 
 {#snippet topBtns()}
 	{#if v}
-		{#if has('ship')}<div class="flex gap-2"><PanelBtn tone="primary" onclick={notYet}>송장 입력</PanelBtn></div>{/if}
+		{#if has('ship')}<div class="flex gap-2"><PanelBtn tone="primary" onclick={() => orderModal.show('ship')}>송장 입력</PanelBtn></div>{/if}
 		{#if has('fixShip') || has('delivered')}
 			<div class="flex gap-2">
-				{#if has('fixShip')}<PanelBtn onclick={notYet}>송장 정정</PanelBtn>{/if}
-				{#if has('delivered')}<PanelBtn tone="primary" onclick={notYet}>배송 완료</PanelBtn>{/if}
+				{#if has('fixShip')}<PanelBtn onclick={() => orderModal.show('fix')}>송장 정정</PanelBtn>{/if}
+				{#if has('delivered')}<PanelBtn tone="primary" onclick={() => orderModal.show('delivered')}>배송 완료</PanelBtn>{/if}
 			</div>
 		{/if}
 	{/if}
@@ -141,4 +140,5 @@
 			</aside>
 		</div>
 	</div>
+	<OrderModals {v} />
 {/if}

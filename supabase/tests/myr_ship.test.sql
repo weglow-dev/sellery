@@ -1,11 +1,11 @@
--- pgTAP — 0069 발송 처리: 권한 · 거부 코드 · 기록 · already · 정정 · 발송 대기 목록 (docs/myr.md §7 S8)
+-- pgTAP — 0069 발송 처리(0134 인자 p_admin · 허용 myr_admin_order_can): 권한 · 거부 코드 · 기록 · already · 정정 · 콘솔 목록 탭(0133 — 발송 대기 목록 0069 는 0134 에서 지웠다)
 begin;
 select plan(17);
 
-select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text}'::text[], 'anon', '{}'::text[], 'anon 은 ship 실행 불가');
-select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 ship 실행 불가');
-select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 ship 실행 가능');
-select function_privs_are('public', 'myr_app_admin_ship_pending', '{integer,boolean}'::text[], 'anon', '{}'::text[], 'anon 은 ship_pending 실행 불가');
+select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text,uuid,text,text}'::text[], 'anon', '{}'::text[], 'anon 은 ship 실행 불가');
+select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text,uuid,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 ship 실행 불가');
+select function_privs_are('public', 'myr_app_admin_ship', '{text,text,text,uuid,text,text}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 ship 실행 가능');
+select hasnt_function('public', 'myr_app_admin_ship_pending', '발송 대기 목록(0069)은 0134 에서 지웠다 — 콘솔은 0133 목록');
 
 -- 픽스처: PAID 2건(하나는 이미 발송) · WAITING_DEPOSIT · REFUNDED
 insert into public.sellers (id, name, handle, platform, active) values ('00000000-0000-4000-8000-000000000a61', '민지 루틴', '@pgtap.ship', 'instagram', true);
@@ -40,13 +40,12 @@ update public.myr_orders set shipped_at = '2026-11-01T00:00:00Z' where code = 'p
 select is(public.myr_app_admin_ship('pgtap-sh-1', '롯데택배', '99998888777') ->> 'already', 'false', '다른 운송장은 정정(already false)');
 select is((select courier || '/' || tracking_no || '/' || shipped_at::text from public.myr_orders where code = 'pgtap-sh-1'), '롯데택배/99998888777/2026-11-01 00:00:00+00', '정정해도 shipped_at 은 처음 값');
 
--- 발송 대기 목록 — PAID 이고 운송장 없는 것만 · shipped=true 면 발송된 것
-select is((select coalesce(jsonb_agg(e ->> 'code'), '[]'::jsonb) from jsonb_array_elements(public.myr_app_admin_ship_pending(10, false)) e where e ->> 'code' like 'pgtap-sh-%'), '[]'::jsonb, '전부 발송됐으면 대기 목록에 없음');
+-- 콘솔 목록 탭(0133) — 결제 완료 탭 = 남은 줄이 있는 결제 완료 주문 · 배송 중 탭 = 배송 중
+select is((select coalesce(jsonb_agg(e ->> 'code'), '[]'::jsonb) from jsonb_array_elements(public.myr_app_admin_orders('paid', 'pgtap-sh') -> 'rows') e), '[]'::jsonb, '전부 발송됐으면 결제 완료 탭에 없음');
 update public.myr_orders set courier = null, tracking_no = null, shipped_at = null where code = 'pgtap-sh-1';
 update public.myr_order_items set ship_status = 'PAID', courier = null, tracking_no = null, shipped_at = null where order_id = '00000000-0000-4000-8000-000000000d61';
-select is((select jsonb_agg(e ->> 'code') from jsonb_array_elements(public.myr_app_admin_ship_pending(10, false)) e where e ->> 'code' like 'pgtap-sh-%'), '["pgtap-sh-1"]'::jsonb, '대기 목록 = PAID · 운송장 없음(입금 대기·환불 제외)');
-select is((select e - 'id' - 'paid_at' - 'created_at' - 'shipped_at' from jsonb_array_elements(public.myr_app_admin_ship_pending(10, true)) e where e ->> 'code' = 'pgtap-sh-2'),
-  '{"code": "pgtap-sh-2", "lines": 1, "amount": 20000, "status": "PAID", "courier": "CJ대한통운", "recipient": "김영희", "buyer_name": "김영희", "order_name": "상품 A", "tracking_no": "111122223333", "ship_status": "SHIPPING", "preparing": 0}'::jsonb, '발송된 목록 행 모양(수취인 이름만 · 주소 없음)');
+select is((select jsonb_agg(e ->> 'code') from jsonb_array_elements(public.myr_app_admin_orders('paid', 'pgtap-sh') -> 'rows') e), '["pgtap-sh-1"]'::jsonb, '결제 완료 탭 = 송장 전(입금 대기 · 환불 제외)');
+select is((select jsonb_agg(e ->> 'code') from jsonb_array_elements(public.myr_app_admin_orders('shipping', 'pgtap-sh') -> 'rows') e), '["pgtap-sh-2"]'::jsonb, '배송 중 탭 = 발송된 주문');
 
 select * from finish();
 rollback;

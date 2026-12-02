@@ -41,11 +41,12 @@ select is((select jsonb_object_agg(e ->> 'goods_name', (e ->> 'qty')::int) from 
 select is((select jsonb_agg(e ->> 'item_id' order by e ->> 'item_id') from jsonb_array_elements(public.myr_app_admin_ship_sync_candidates()) e where e ->> 'order_id' = '00000000-0000-4000-8000-00000000fb31'),
           '["00000000-0000-4000-8000-00000000fb43", "00000000-0000-4000-8000-00000000fb44"]'::jsonb, '송장 동기화 후보 a3 · a4');
 -- 배송 완료 누락 = 예외 기준(0133 myr_line_deliver_overdue)을 넘긴 대상 줄(a4) — a4 는 이벗 송장이라 자동 배송 완료(10일)를 하루 넘겨야 해서 기준 시각을 4일 뒤로(발송 12일)
-select is((select jsonb_agg(e ->> 'item_id') from jsonb_array_elements(public.myr_app_admin_undelivered(now() + interval '4 days')) e where e ->> 'seller' = '@pgtap.shipwork'),
-          '["00000000-0000-4000-8000-00000000fb44"]'::jsonb, '배송 완료 누락 a4');
--- 발송 대기 = 출고 전 대상 줄이 있는 열린 주문(A · B) · 줄 수 · 배송준비중 수는 대상 줄만(A: a1 · a3 · a4 / 배송준비중 a3)
-select is((select jsonb_object_agg(e ->> 'code', jsonb_build_array((e ->> 'lines')::int, (e ->> 'preparing')::int)) from jsonb_array_elements(public.myr_app_admin_ship_pending(1000, false)) e where e ->> 'code' like 'pgtap-sw-%'),
-          '{"pgtap-sw-a": [3, 1], "pgtap-sw-b": [1, 0]}'::jsonb, '발송 대기 A · B(D 제외) · 줄 수 · 배송준비중 수는 대상 줄만');
+select is((select jsonb_agg(i.id) from public.myr_order_items i join public.myr_orders o on o.id = i.order_id join public.sellers s on s.id = i.seller_id
+             where s.handle = '@pgtap.shipwork' and public.myr_line_ship_work(o, i) and public.myr_line_deliver_overdue(i, now() + interval '4 days')),
+          '["00000000-0000-4000-8000-00000000fb44"]'::jsonb, '배송 완료 누락 a4(대상 줄만)');
+-- 운영 콘솔 결제 완료 탭(0133 · 발송 대기 목록 0069 는 0134 에서 지웠다) = 출고 전 대상 줄이 있는 열린 주문(A · B · D 제외) · 송장 입력 버튼
+select is((select jsonb_object_agg(e ->> 'code', e -> 'console' -> 'can' -> 'ship') from jsonb_array_elements(public.myr_app_admin_orders('paid', 'pgtap-sw') -> 'rows') e),
+          '{"pgtap-sw-a": true, "pgtap-sw-b": true}'::jsonb, '결제 완료 탭 A · B(D 제외) · 송장 입력 버튼');
 
 -- 발주 처리 — 대상 줄(a1)만 배송준비중
 select is(public.myr_app_admin_mark_prepared(array['00000000-0000-4000-8000-00000000fb41', '00000000-0000-4000-8000-00000000fb42', '00000000-0000-4000-8000-00000000fb45', '00000000-0000-4000-8000-00000000fb47']::uuid[]) -> 'count',

@@ -24,9 +24,9 @@ select is((select jsonb_object_agg(i.product_name, jsonb_build_array(public.myr_
 -- 주문 배송 상태 — 살아 있는 줄(a 배송중 · d 배송준비중) 중 가장 덜 진행된 것. 죽은 줄(b · c 결제완료)은 보지 않는다
 select is(public.myr_order_ship_status('00000000-0000-4000-8000-00000000d931'), 'PREPARING', '주문 배송 상태 = 살아 있는 줄 기준(죽은 PAID 줄 제외)');
 
--- 발송 대기 목록 — 살아 있는 줄 수 · 배송준비중 수
-select is((select jsonb_build_object('lines', (e ->> 'lines')::int, 'preparing', (e ->> 'preparing')::int) from jsonb_array_elements(public.myr_app_admin_ship_pending(50, false)) e where e ->> 'code' = 'pgtap-live-1'),
-          '{"lines": 2, "preparing": 1}'::jsonb, '발송 대기 — 살아 있는 줄 2 · 배송준비중 1');
+-- 운영 콘솔(0133 · 발송 대기 목록 0069 는 0134 에서 지웠다) — 살아 있는 줄 기준 결제 완료 탭 · 배송 준비 중(죽은 PAID 줄은 보지 않는다)
+select is((select jsonb_build_array(c -> 'tab', c -> 'preparing') from (select public.myr_admin_order_console(o) as c from public.myr_orders o where o.code = 'pgtap-live-1') x),
+          '["paid", true]'::jsonb, '콘솔 — 결제 완료 탭 · 배송 준비 중(살아 있는 줄 a 배송중 · d 배송준비중)');
 
 -- 실적 — 판매 수량 = 살아 있든 아니든 남은 수량 합(취소 줄 포함 · 0086 과 같은 결과)
 -- 0110: 실적도 정산과 같은 "결제된 줄"(myr_line_paid · 취소 줄 제외) — 취소된 c 는 판매가 아니다(전에는 c 의 1개까지 세어 5)

@@ -169,7 +169,7 @@ select is((select jsonb_agg(jsonb_build_array(e ->> 'by', e ->> 'action')) from 
           '[["auto", "paid"], ["operator", "recipient_view"]]'::jsonb, '처리 이력에 열람이 보인다');
 
 -- 0088 다시 정의 — 예외 기준이 목록 · 상세와 같다(m · e 만, m4 · e10 은 아직)
-select is((select jsonb_agg(e ->> 'order_code' order by e ->> 'order_code') from jsonb_array_elements(public.myr_app_admin_undelivered()) e where e ->> 'seller' = '@pgtap.ord1'),
+select is((select jsonb_agg(o.code order by o.code) from public.myr_orders o where o.code like 'pgtap-ord-%' and public.myr_admin_order_overdue_days(o) is not null),
           '["pgtap-ord-e", "pgtap-ord-m"]'::jsonb, '배송 완료 예외 목록(0088) — 같은 기준');
 
 select * from finish();

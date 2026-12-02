@@ -9,7 +9,7 @@ import { prepareManually } from '$lib/server/fulfillment';
  * 운영 API — 배송준비중 수동 전환(0077). 이벗 연동 전 운영팀이 물류센터에 주문을 넘길 때 `packages/db/scripts/myr-ops.mjs prepare` 가 부른다.
  *   GET  ?before=<ISO>          대상(결제완료 줄 · before 전 결제 · 기본 지금) — 바꾸지 않는다(CSV 확인용)
  *   POST { before?: ISO }       대상 줄 → 배송준비중 → { ok, count, orders, lines }
- * 인증은 /api/ops/ship 과 같은 `CRON_SECRET`. 운영 콘솔(myr-admin)이 생기면 관리자 세션으로 바꾸고 이 라우트는 지운다.
+ * 인증은 크론과 같은 `CRON_SECRET`. 운영 콘솔(myr-admin)이 생기면 관리자 세션으로 바꾸고 이 라우트는 지운다.
  */
 export const config: Config = { maxDuration: 60 };
 

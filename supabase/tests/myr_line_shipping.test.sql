@@ -91,11 +91,11 @@ select is((select jsonb_build_object('tracking_no', public.myr_cs_conversation_j
 select is((select (public.myr_cs_conversation_json(x) -> 'order') - 'paid_at'::text from public.myr_cs_conversations x where x.id = '00000000-0000-4000-8000-000000000cc3'),
   '{"code": "pgtap-ln-1", "item": null, "status": "PAID", "courier": null, "shipped_at": null, "tracking_no": null, "delivered_at": null}'::jsonb, '줄이 없는 문의 → 송장 칸 없음 · item null');
 
--- ---------- 운송장(주문 · 0069 재정의) — 남은 줄 전부 ----------
+-- ---------- 운송장(주문 · 0069 재정의 · 0134 입력은 안 보낸 줄만) — 이미 다른 송장으로 나간 줄(먼저 나간 박스)은 그대로 ----------
 select is(public.myr_app_admin_ship('pgtap-ln-1', '한진택배', '998877665544') ->> 'already', 'false', '주문 운송장 기록');
 select is((select jsonb_object_agg(id, ship_status || '/' || coalesce(tracking_no, '-')) from public.myr_order_items where order_id = '00000000-0000-4000-8000-000000000c91'),
-  '{"00000000-0000-4000-8000-000000000ca1": "SHIPPING/998877665544", "00000000-0000-4000-8000-000000000ca2": "SHIPPING/998877665544", "00000000-0000-4000-8000-000000000ca3": "PAID/-"}'::jsonb,
-  '남은 줄 · 예전 송장 줄 전부 같은 송장(한 박스) · 전액 환불 줄은 그대로');
+  '{"00000000-0000-4000-8000-000000000ca1": "SHIPPING/612345678901", "00000000-0000-4000-8000-000000000ca2": "SHIPPING/998877665544", "00000000-0000-4000-8000-000000000ca3": "PAID/-"}'::jsonb,
+  '안 보낸 줄만 새 송장 · 먼저 나간 박스(ca1)는 그대로(0134 — 그전에는 덮어썼다) · 전액 환불 줄은 그대로');
 select is(public.myr_order_ship_status('00000000-0000-4000-8000-000000000c91'), 'SHIPPING', '주문 배송중');
 select is(public.myr_app_admin_ship('pgtap-ln-1', '한진택배', '998877665544') ->> 'already', 'true', '같은 운송장 · 남은 줄 없음 → already');
 select is(public.myr_order_json(o, false) ->> 'ship_status', 'SHIPPING', '주문 JSON 에 ship_status') from public.myr_orders o where o.id = '00000000-0000-4000-8000-000000000c91';
