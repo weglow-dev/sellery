@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(305);
+select plan(314);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -491,6 +491,16 @@ insert into _rules (label, pat, allowed) values
   ('운영자 표시값(admin:<user id> · 없으면 script) — 처리 기록 · 제조 원장 입력자', $p$'admin:'\s*\|\|$p$,                    '{myr_admin_actor}'),
   ('반려 기록 내용(사유 · 의견 수) — 상품 · 수정본 반려',  $p$'items'\s*,\s*jsonb_array_length$p$,                         '{myr_admin_reject_detail}'),
   ('운영 처리 기록 쓰기',                        $p$insert\s+into\s+public\.myr_admin_actions$p$,                        '{myr_admin_log}'),
+  -- 0133 운영 콘솔 주문 읽기
+  ('이벗에 발주된 줄(발주 시각 있음)',            $p$ebut_registered_at\s+is\s+(not\s+)?null$p$,                         '{myr_line_ebut}'),
+  ('직접 입력 송장 배송 완료 예외(발송 5일째부터)', $p$>=\s*public\.myr_deliver_manual_days\(\)$p$,                           '{myr_line_deliver_overdue}'),
+  ('이벗 송장 배송 완료 예외(자동 완료 기준 + 하루)', $p$myr_line_auto_delivered\(\s*\w+\s*,\s*p_now\s*-\s*interval$p$,   '{myr_line_deliver_overdue}'),
+  ('부분 환불 주문(상태 PARTIAL_REFUNDED)',           $p$status\s*=\s*'PARTIAL_REFUNDED'$p$,                                   '{myr_order_status_partial_refunded}'),
+  ('토스 취소 기록(raw_cancel.cancels) 읽기',          $p$raw_cancel\s*->\s*'cancels'$p$,                                       '{myr_order_toss_cancels}'),
+  ('운영 주문 탭(배송 상태 → 탭)',                 $p$then\s+'delivered'\s+else\s+'paid'$p$,                                  '{myr_admin_order_tab_of}'),
+  ('운영 주문 버튼(송장 입력 · 정정 · 배송 완료)',   $p$'fix_ship'\s*,$p$,                                                     '{myr_admin_order_can}'),
+  ('연락처 가림(010-****-1234)',                    $p$'-\*\*\*\*-'$p$,                                                    '{myr_mask_phone}'),
+  ('주소 가림(앞 두 낱말 + ****)',                  $p$' \*\*\*\*'$p$,                                                     '{myr_mask_address}'),
   ('운영 설정 읽기',                          $p$platform_settings$p$,                                           '{myr_shipping_rule,myr_settlement_pct,myr_deposit_pct,myr_claim_return_fee,myr_claim_answer_days,myr_payout_toss_on,myr_payout_daily_cap}');
 
 -- 표 제약도 같은 형식 규칙을 따로 쓰지 않는다(함수 본문 검사가 못 보는 곳) — 휴대폰 형식은 myr_mobile_ok

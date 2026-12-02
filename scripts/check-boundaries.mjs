@@ -300,6 +300,26 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0133 운영 콘솔 주문 읽기 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /['"`]\d{3}-\*{4}-(\$\{|['"`]\s*\+)/,
+    why: "연락처를 TS 에서 가림 — 서버 가린 값(myr_mask_phone · 0133 · 원문은 [보기] 때 서버가 열람 기록과 함께)을 쓴다",
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 크리에이터 · 주문 시드의 가린 연락처. 그 화면이 RPC 로 바뀌면 지운다(주문 목은 4-1b)
+    allow: ["apps/myr-admin/src/lib/mock/seed.ts", "apps/myr-admin/src/lib/mock/orders.svelte.ts"],
+  },
+  {
+    re: /\bebut_?[rR]egistered_?[aA]t\b/,
+    why: "이벗 발주 여부 · 배송 완료 예외를 TS 에서 판정 — 서버 값 ebut · overdue · console.overdue_days(myr_line_ebut · myr_line_deliver_overdue · 0133)를 쓴다",
+  },
+  {
+    re: /\bhas_?[rR]efund\b[^\n]*!==?\s*['"]refunded['"]|['"]refunded['"]\s*!==?[^\n]*\bhas_?[rR]efund\b/,
+    why: "부분 환불(환불 줄 있음 + 전액 환불 아님)을 화면에서 조합 — 서버 값 console.partial_refund(myr_order_status_partial_refunded · 0133)를 쓴다",
+  },
+  {
+    re: /\b(AUTO_DELIVER_DAYS|OVERDUE_DAYS)\b/,
+    why: "배송 완료 예외 기준 날 수를 화면에 고정 — 서버 값 console.overdue · overdue_days(myr_line_deliver_overdue · 0133)를 쓴다",
+    allow: ["apps/myr-admin/src/lib/mock/orders.svelte.ts"],
+  },
   // 0132 운영 처리 기록 — pgTAP 표의 같은 판정과 짝
   {
     re: /['"`]admin:(\$\{|['"`]\s*\+)/,

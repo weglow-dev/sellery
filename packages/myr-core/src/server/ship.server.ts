@@ -40,9 +40,9 @@ export async function deliverOrder(input: DeliverInput): Promise<DeliverResult> 
 	return { ok: true, already: r.already === true, orderCode: r.order_code ?? input.orderCode, delivered: r.delivered ?? 0, deliveredAt: r.delivered_at ?? null };
 }
 
-/** 배송중으로 days 일 넘게 남은 줄 — 운영 예외 목록(이벗 미등록 · 택배사 신호 누락) */
-export async function listUndelivered(days = 5): Promise<UndeliveredRow[]> {
-	const { data, error } = await admin().rpc('myr_app_admin_undelivered', { p_days: days });
+/** 배송 완료 예외 줄 — 기준은 서버 하나(0133 myr_line_deliver_overdue · 직접 입력 송장 5일째부터 · 이벗 송장 자동 완료 기준 + 하루) */
+export async function listUndelivered(): Promise<UndeliveredRow[]> {
+	const { data, error } = await admin().rpc('myr_app_admin_undelivered', {});
 	if (error) throw new Error(`myr_app_admin_undelivered failed: ${error.message}`);
 	return parseUndelivered(data);
 }

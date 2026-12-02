@@ -36,7 +36,8 @@
 	}: {
 		href?: string;
 		onopen?: () => void;
-		thumb?: { tile: string; icon: string };
+		/** 상품 사진 자리 — img 가 있으면 사진(실데이터 대표 사진) */
+		thumb?: { tile: string; icon: string; img?: string | null };
 		avatar?: { initial: string; bg: string; light?: boolean };
 		tileText?: string;
 		chips?: ChipT[];
@@ -66,7 +67,7 @@
 
 {#snippet tile(size: number, radius: number)}
 	{#if thumb}
-		<ProductThumb tile={thumb.tile} icon={thumb.icon} {size} {radius} />
+		<ProductThumb tile={thumb.tile} icon={thumb.icon} img={thumb.img ?? null} {size} {radius} />
 	{:else if avatar}
 		{#if avatar.light}
 			<span class="flex shrink-0 items-center justify-center rounded-full bg-[#2a2c33] font-extrabold text-white/70" style:width="{size}px" style:height="{size}px" style:font-size="{Math.round(size * 0.36)}px" aria-hidden="true">{avatar.initial}</span>
