@@ -111,6 +111,9 @@ export function kstStamp(iso: string | null | undefined): string {
 /** 서버 날 수 → "N일 전 승인" · "오늘 승인" */
 const ago = (days: number | null, what: string) => (days ? `${days}일 전 ${what}` : `오늘 ${what}`);
 const stockText = (r: AdminProductRow) => (r.stock_left === null ? '—' : `${r.stock_left.toLocaleString('ko-KR')}개`);
+/** 상품 상태 칩 · 재고 글자 — 크리에이터 상세 상품 표도 같이 쓴다(글자만 · 판정은 서버 행 값) */
+export const productStatusChip = (r: Pick<AdminProductRow, 'status'>): Chip => STATUS_CHIP[r.status];
+export const productStockText = stockText;
 const catText = (r: { category: string | null }) => myrCategoryName(r.category) || '—';
 export const platformName = (p: string | null | undefined) => (p && PLATFORM[p]) || p || '—';
 /** 상품 사진 자리 — 대표 사진이 있으면 사진, 없으면 타일 색 · 그림 */

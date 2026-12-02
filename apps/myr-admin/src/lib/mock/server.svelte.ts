@@ -4,6 +4,7 @@
 import { products } from './products.svelte';
 import { cs } from './cs.svelte';
 import { orderCounts } from '../order-counts.svelte';
+import { creatorCounts } from '../creator-counts.svelte';
 import { settle } from './settle.svelte';
 import { talk } from '../talk-counts.svelte';
 import { NOW, ME, OTHER_COUNTS, seedCreators, seedPayouts, seedProvider, seedTaxes } from './seed';
@@ -586,7 +587,7 @@ class MockServer {
 		const o = OTHER_COUNTS;
 		return {
 			products: { n: products.counts.newReview + products.counts.revReview, hot: false },
-			creators: { n: c.settleWait + o.creators.inviteAsk, hot: false },
+			creators: { n: creatorCounts.counts.settleWait + creatorCounts.counts.inviteAsk, hot: false },
 			orders: { n: orderCounts.counts.ebutFail, hot: orderCounts.counts.ebutFail > 0 },
 			cs: { n: cs.counts.inqOpen + cs.counts.pending + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail, hot: cs.counts.inqLate + cs.counts.creatorLate + cs.counts.refundRetry + cs.counts.pickupFail > 0 },
 			talk: { n: talk.counts.waiting, hot: false },
@@ -642,8 +643,8 @@ class MockServer {
 			]),
 			row('talk', '파트너팀 톡', 'm_talk', '/talk', [chip('답할 차례', talk.counts.waiting, 'orange', '/talk?tab=wait')]),
 			row('creators', '크리에이터', 'm_creators', '/creators', [
-				chip('사업자 · 정산 정보 확인 대기', c.settleWait, 'orange', '/creators?tab=wait'),
-				chip('토스 인증 대기', this.creators.filter((x) => x.tabs.includes('toss')).length, 'grey', '/creators?tab=wait')
+				chip('사업자 · 정산 정보 확인 대기', creatorCounts.counts.settleWait, 'orange', '/creators?tab=wait'),
+				chip('토스 인증 대기', creatorCounts.counts.tossWait, 'grey', '/creators?tab=wait')
 			]),
 			row('settle', '정산', 'm_settle', '/settle', [
 				chip('제조금액 미입력', settle.counts.noMfg, 'red', '/settle?tab=none')

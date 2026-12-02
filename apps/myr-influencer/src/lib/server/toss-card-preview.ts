@@ -3,10 +3,11 @@
  * 상태 판정은 DB 가 한다 — 여기는 상태별 문구만. 토스 연동 뒤에도 이 문구표를 쓴다(미리보기 스위치 · [인증을 마쳤어요] 목만 지운다).
  */
 import { SETTLE_TOSS_AFTER_REVIEW, type SettleInfo } from '@sellery/myr-core/settle-info';
+import { TOSS_KYC_REASON, TOSS_PARTIAL_LIMIT } from '@sellery/myr-core/toss-payout-rules';
 import type { TossCard, TossCardState } from '$lib/toss-card';
 
-/** 토스 지급대행 PARTIALLY_APPROVED(본인인증 끝 · 법인 등록 직후) 한도 — 토스 문서 "주간 1천만원 미만"(기간 정의는 토스 문서에 없다) */
-export const PARTIAL_LIMIT = '한 주에 1,000만 원 미만';
+/** 토스 지급대행 PARTIALLY_APPROVED 한도 문구 — 공용(@sellery/myr-core/toss-payout-rules · 운영 콘솔도 같은 문구) */
+export const PARTIAL_LIMIT = TOSS_PARTIAL_LIMIT;
 
 const DEMO_PHONE = '01012345678';
 
@@ -42,7 +43,7 @@ export function tossCardOf(state: TossCardState, info: SettleInfo | null, notYet
 		case 'partial':
 			return { ...base, state, chip: { label: '인증 완료', tone: 'ok' }, lead: `${PARTIAL_LIMIT}까지 정산금을 받을 수 있어요.`, note: '그 이상이면 토스페이먼츠가 이메일로 추가 인증을 안내해요.' };
 		case 'kyc':
-			return { ...base, state, chip: { label: '추가 인증 필요', tone: 'danger' }, lead: '한 주에 1,000만 원 이상 받게 되어 추가 인증이 필요해요.', note: '토스페이먼츠가 보낸 이메일에서 인증을 마칠 때까지 정산금 지급이 멈춰요.', canCheck: true, notYet };
+			return { ...base, state, chip: { label: '추가 인증 필요', tone: 'danger' }, lead: `${TOSS_KYC_REASON}.`, note: '토스페이먼츠가 보낸 이메일에서 인증을 마칠 때까지 정산금 지급이 멈춰요.', canCheck: true, notYet };
 		case 'approved':
 			return { ...base, state, chip: { label: '인증 완료', tone: 'ok' }, lead: '금액 제한 없이 정산금을 받을 수 있어요.', note: '토스페이먼츠가 1~3년마다 다시 확인을 요청할 수 있어요. 그때 이메일로 안내해요.' };
 		case 'corporate':
