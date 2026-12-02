@@ -9,6 +9,12 @@ import { ACCOUNT_MAX, ACCOUNT_RE, type BizKind } from './settle-info';
 
 /* ---------------- 상태 값(읽기용 이름표 — 판정 아님) ---------------- */
 
+/** 토스 지급대행 PARTIALLY_APPROVED(본인인증 끝 · 법인 등록 직후) 한도 문구 — 토스 문서 "주간 1천만원 미만"(기간 정의는 토스 문서에 없다).
+ *  크리에이터 콘솔(내 정보 토스 카드 · 초대 가입)과 운영 콘솔(크리에이터 상세 토스 지급대행)이 같이 쓴다 — 문구가 콘솔마다 달라지지 않게 */
+export const TOSS_PARTIAL_LIMIT = '한 주에 1,000만 원 미만';
+/** KYC_REQUIRED — 한도를 넘어 추가 인증이 필요한 이유(두 콘솔 공통) */
+export const TOSS_KYC_REASON = '한 주에 1,000만 원 이상 받게 되어 추가 인증이 필요해요';
+
 export const TOSS_SELLER_STATUSES = ['APPROVAL_REQUIRED', 'PARTIALLY_APPROVED', 'KYC_REQUIRED', 'APPROVED'] as const;
 export type TossSellerStatus = (typeof TOSS_SELLER_STATUSES)[number];
 export const TOSS_PAYOUT_STATUSES = ['REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELED', 'REJECTED', 'DELETED'] as const;

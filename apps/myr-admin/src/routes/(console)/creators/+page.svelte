@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { server } from '$lib/mock/server.svelte';
+	import { creatorListView } from '$lib/creator-view';
+	import { creatorCounts } from '$lib/creator-counts.svelte';
 	import { setParams } from '$lib/url';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Btn from '$lib/components/Btn.svelte';
@@ -13,11 +14,15 @@
 
 	/** 크리에이터 목록 — docs/myr-admin-screens.md §5-2 (시안 "MYR Admin PC" · "MYR Admin" 크리에이터 · 2026-11-25).
 	 *  탭 3개(전체 · 대기 · 정지) · 표(크리에이터 · 상태 · 채널 · 상품 · 가입일 — 모바일은 같은 칸을 좁게 두고 옆으로 밀어서 본다) · 줄을 누르면 상세(/creators/[id]).
-	 *  머리 오른쪽 [초대 보내기](InviteSend). 칩 · 건수 · 빈 상태 문구는 서버(목) 값 */
-	const tabs = $derived(server.crTabs());
-	const t0 = $derived(page.url.searchParams.get('tab'));
-	const tab = $derived<'all' | 'wait' | 'stopped'>(t0 === 'wait' || t0 === 'stopped' ? t0 : 'all');
-	const res = $derived(server.crList(tab));
+	 *  머리 오른쪽 [초대 보내기](InviteSend). 칩 · 건수 · 상품 수는 서버 값(0135 myr_app_admin_creators · 글자는 lib/creator-view.ts) — 셀러리 인플루언서는 서버가 뺀다 */
+	let { data } = $props();
+	const res = $derived(creatorListView(data.list, data.tab));
+	const tabs = $derived(res.tabs);
+	const tab = $derived(data.tab);
+	// 목록을 열 때 읽은 숫자로 홈 · 메뉴 배지를 맞춘다
+	$effect.pre(() => {
+		if (data.counts) creatorCounts.real = data.counts;
+	});
 	let inviting = $state(false);
 
 	// 예전 주소(/creators?id=) — 다른 화면의 크리에이터 링크는 상세 화면으로 넘긴다
@@ -47,7 +52,7 @@
 		{#each res.rows as r (r.id)}
 			<a href={r.href} class="grid {COLS} min-h-[72px] items-center gap-x-5 border-t border-white/6 py-2.5 pr-5 pl-6 transition-colors hover:bg-white/4">
 				<span class="flex min-w-0 items-center gap-3">
-					<Avatar initial={r.initial} bg={r.avatarBg} size={40} />
+					<Avatar initial={r.avatar.initial} bg={r.avatar.bg} img={r.avatar.img} size={40} />
 					<span class="min-w-0">
 						<span class="block truncate text-[15px] font-bold tracking-[-0.01em]">{r.name}</span>
 						<span class="mt-[3px] block truncate text-[12.5px] text-white/50">{r.handle}</span>
@@ -76,7 +81,7 @@
 				{#each res.rows as r (r.id)}
 					<a href={r.href} class="grid {COLS_M} min-h-16 items-center gap-x-3.5 border-t border-white/6 px-4 py-2.5 active:bg-white/4">
 						<span class="flex min-w-0 items-center gap-2.5">
-							<Avatar initial={r.initial} bg={r.avatarBg} size={36} />
+							<Avatar initial={r.avatar.initial} bg={r.avatar.bg} img={r.avatar.img} size={36} />
 							<span class="min-w-0">
 								<span class="block truncate text-[14px] font-bold">{r.name}</span>
 								<span class="mt-0.5 block truncate text-[12px] text-white/50">{r.handle}</span>
