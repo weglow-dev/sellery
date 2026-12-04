@@ -8,11 +8,10 @@ select function_privs_are('public', 'myr_app_ebut_stock_save', '{jsonb,text}'::t
 select function_privs_are('public', 'myr_app_ebut_stock_save', '{jsonb,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 도 ebut_stock_save 불가');
 select function_privs_are('public', 'myr_app_ebut_stock_save', '{jsonb,text}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 ebut_stock_save 가능');
 select table_privs_are('public', 'myr_ebut_stock', 'authenticated', '{}'::text[], 'authenticated 는 이벗 재고 표 불가');
-select table_privs_are('public', 'myr_ebut_stock_sync', 'anon', '{}'::text[], 'anon 은 가져오기 기록 표 불가');
+select hasnt_table('public', 'myr_ebut_stock_sync', '가져오기 기록 표는 지웠다(0141 — 재고 표 하나로)');
 
 -- 처음 상태(이 트랜잭션 안에서만 비운다)
 delete from public.myr_ebut_stock where true;
-delete from public.myr_ebut_stock_sync where true;
 
 -- 픽스처: e 이벗 코드 상품 · m 운영 재고 상품 · x 이벗에 없는 코드 상품
 insert into public.sellers (id, name, handle, platform, active) values ('00000000-0000-4000-8000-0000000021e1', '재고 민지', '@pgtap.ebs', 'instagram', true);
@@ -37,7 +36,7 @@ select is((select jsonb_agg(jsonb_build_array(code, qty) order by code) from pub
 select is(public.myr_app_ebut_stock_save('{"code":"A1"}'), '{"ok": false, "code": "BAD_ROWS"}'::jsonb, '배열이 아님 — BAD_ROWS');
 select is(public.myr_app_ebut_stock_save('[]'), '{"ok": false, "code": "EMPTY"}'::jsonb, '빈 목록 — EMPTY(전부 품절이 되지 않게)');
 select is(public.myr_app_ebut_stock_save('[{"code":"","qty":1}]'), '{"ok": false, "code": "EMPTY"}'::jsonb, '쓸 줄이 없음 — EMPTY');
-select is((select count(*)::int from public.myr_ebut_stock_sync), 0, '거절은 저장 없음');
+select is((select count(*)::int from public.myr_ebut_stock), 0, '거절은 저장 없음');
 
 -- 저장 — 통째로 바꾼다
 select is(public.myr_app_ebut_stock_save('[{"code":"EBS-1","qty":10},{"code":"OLD","qty":5}]'), '{"ok": true, "codes": 2}'::jsonb, '저장');

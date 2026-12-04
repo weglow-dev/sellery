@@ -521,7 +521,7 @@ insert into _rules (label, pat, allowed) values
   -- 0139 이벗 재고
   ('재고를 잡고 있는 줄(살아 있는 주문 · 입금 대기 포함 + 남은 수량) — 직접 재고 판매 수량 · 이벗 재고 안 나간 수량이 같이', $p$myr_order_status_alive\(o\.status\)\s+and\s+public\.myr_line_live$p$, '{myr_line_holds_stock}'),
   ('판매 가능 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량',  $p$myr_product_ebut_code\(p\)\s+is\s+null\s+then\s+greatest$p$,                   '{myr_product_left}'),
-  ('이벗 재고 표 읽기 · 쓰기',                                $p$from\s+public\.myr_ebut_stock(\s|$)$p$,                                        '{myr_ebut_stock_qty,myr_app_ebut_stock_save}'),
+  ('이벗 재고 표 읽기 · 쓰기',                                $p$from\s+public\.myr_ebut_stock(\s|$)$p$,                                        '{myr_ebut_stock_qty,myr_app_ebut_stock_save,myr_ebut_stock_state}'),
   ('재고 출처(이벗에 없는 코드 · 아직 못 가져옴)',             $p$then\s+'missing'$p$,                                                             '{myr_ebut_stock_state}'),
   -- 0138 이벗 발주 · 송장 수집 실패
   ('발주할 줄(결제 완료 줄 + 배송 일을 할 줄)',         $p$myr_ship_status_awaiting_prepare\([^)]*\)\s+and\s+public\.myr_line_ship_work$p$,          '{myr_line_prepare_due}'),
