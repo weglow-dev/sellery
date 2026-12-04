@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deliverFailText, detailView, kstDay, kstToday, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
 
 const con = (x: Partial<AdminOrderConsole> = {}): AdminOrderConsole => ({
-	tab: 'paid', can: { ship: true, fix_ship: false, deliver: false }, overdue: false, overdue_days: null, preparing: false, claim: null, partial_refund: false, net: 54000, ...x
+	tab: 'paid', can: { ship: true, fix_ship: false, deliver: false }, overdue: false, overdue_days: null, preparing: false, claim: null, partial_refund: false, net: 54000, ebut_fail: null, ...x
 });
 const row = (x: Partial<AdminOrderRow> = {}): AdminOrderRow => ({
 	id: 'o1', code: 'myr1534', status: 'PAID', paid_at: '2026-11-17T00:48:00Z', created_at: '2026-11-17T00:48:00Z', deposit_due_at: null,
@@ -24,6 +24,7 @@ const detail = (r: AdminOrderRow, x: Partial<AdminOrderDetail> = {}): AdminOrder
 	lines: [line()],
 	claims: [],
 	log: [],
+	ebut_fail: null,
 	...x
 });
 
@@ -156,8 +157,8 @@ describe('처리 이력 — 서버 기록 그대로 글자만', () => {
 
 describe('숫자 · 줄 읽기', () => {
 	it('홈 숫자', () => {
-		expect(orderCountsFromJson({ overdue: 2, overdue_oldest: 12 })).toEqual({ overdue: 2, overdueOldest: 12 });
-		expect(orderCountsFromJson({ overdue: 0, overdue_oldest: null })).toEqual({ overdue: 0, overdueOldest: null });
+		expect(orderCountsFromJson({ overdue: 2, overdue_oldest: 12 })).toEqual({ overdue: 2, overdueOldest: 12, ebutFail: 0 });
+		expect(orderCountsFromJson({ overdue: 0, overdue_oldest: null })).toEqual({ overdue: 0, overdueOldest: null, ebutFail: 0 });
 		expect(orderCountsFromJson(null)).toBeNull();
 	});
 	it('줄 — 운영 칸', () => {
@@ -199,5 +200,36 @@ describe('쓰기 창(0134) — 안내 · 거절 문구 · 처리 기록 글자',
 		expect(orderLogText({ action: 'fix_ship', detail: { courier: 'CJ대한통운', tracking_no: '561200009999', before: '561200001001', before_courier: 'CJ대한통운' } })).toBe('송장 정정 · 561200001001 → 561200009999');
 		expect(orderLogText({ action: 'fix_ship', detail: { courier: '한진택배', tracking_no: '441000001001', before: '561200001001', before_courier: 'CJ대한통운' } })).toBe('송장 정정 · CJ대한통운 561200001001 → 한진택배 441000001001');
 		expect(orderLogText({ action: 'deliver', detail: { delivered_at: '2026-11-16T03:00:00Z', lines: 1 } })).toBe('배송 완료 기록 (11월 16일)');
+	});
+});
+
+describe('이벗 발주 · 송장 수집 실패(0138)', () => {
+	const fail = (kind: 'prepare' | 'sync') => ({
+		kind, at: '2026-12-02T02:05:00Z', reason: '이벗 서버 오류(HTTP 500)', tries: 3,
+		items: [{ id: 'i1', name: '포도 젤리', option: '30포', code: 'grape-jelly' }, { id: 'i2', name: '레몬 스틱', option: null, code: 'lemon-stick' }]
+	});
+	it('목록 — 빨간 칩 · 둘째 줄(확인 필요) · 종류별 이름', () => {
+		const p = listView({ tabs: { paid: 1, wait: 0, shipping: 0, delivered: 0, refunded: 0, all: 1 }, rows: [row({ console: con({ ebut_fail: 'prepare' }) })] }).rows[0];
+		expect(p.chips).toContainEqual({ label: '이벗 발주 실패', tone: 'red' });
+		expect(p.sub).toContain('이벗 발주 실패(확인 필요)');
+		const s = listView({ tabs: { paid: 1, wait: 0, shipping: 0, delivered: 0, refunded: 0, all: 1 }, rows: [row({ console: con({ ebut_fail: 'sync' }) })] }).rows[0];
+		expect(s.chips).toContainEqual({ label: '이벗 송장 수집 실패', tone: 'red' });
+	});
+	it('상세 — 머리 칩 · 빨간 상자(시안 세 줄 · 이유 · 상품코드)', () => {
+		const v = detailView(detail(row({ console: con({ ebut_fail: 'prepare' }) }), { ebut_fail: fail('prepare') }));
+		expect(v.headChips).toContainEqual({ label: '이벗 발주 실패', tone: 'red' });
+		expect(v.ebutFail?.lines).toEqual(['이벗 발주가 3번 실패했어요(12월 2일 오전 11:05)', '이벗 관리자에서 아래 상품코드로 상품이 등록돼 있는지 확인해 주세요', '해결하면 다음 영업일 11시에 다시 발주돼요']);
+		expect(v.ebutFail?.reason).toBe('이벗 서버 오류(HTTP 500)');
+		expect(v.ebutFail?.items).toEqual([{ id: 'i1', name: '포도 젤리 · 30포', code: 'grape-jelly' }, { id: 'i2', name: '레몬 스틱', code: 'lemon-stick' }]);
+		const s = detailView(detail(row({ console: con({ ebut_fail: 'sync' }) }), { ebut_fail: fail('sync') }));
+		expect(s.ebutFail?.lines[0]).toBe('이벗 송장 수집이 3번 실패했어요(12월 2일 오전 11:05)');
+		expect(s.ebutFail?.lines[2]).toContain('[송장 입력]');
+		expect(detailView(detail(row())).ebutFail).toBeNull();
+	});
+	it('처리 이력 · 홈 숫자', () => {
+		expect(orderLogText({ action: 'ebut_fail', detail: { kind: 'prepare', tries: 3, reason: '이벗이 1줄을 받지 않았어요(응답 success 아님)' } })).toBe('이벗 발주 실패(3번) · 이벗이 1줄을 받지 않았어요(응답 success 아님)');
+		expect(orderLogText({ action: 'ebut_fail', detail: { kind: 'sync', tries: 3 } })).toBe('이벗 송장 수집 실패(3번)');
+		expect(orderCountsFromJson({ overdue: 1, overdue_oldest: 12, ebut_fail: 2 })?.ebutFail).toBe(2);
+		expect(orderCountsFromJson({ overdue: 1 })?.ebutFail).toBe(0);
 	});
 });

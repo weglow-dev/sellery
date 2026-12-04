@@ -1,21 +1,39 @@
 /**
- * 발주 · 송장 수집(0077 · docs/myr.md §6.8 E2 · E3) — 바인허브 OrderStatusToPreparing · OrderStatusToDeliveringOrDelivered 를 MYR 로.
+ * 발주 · 송장 수집(0077 · 0138 · docs/myr.md §6.8 E2 · E3) — 순수 흐름(ebut-run.ts)에 DB(service role RPC) · 이벗 · 메일을 연결한다.
  *   runEbutPrepare()        평일 11시 크론 — 오늘 11시(KST) 전 결제 주문의 결제완료 줄(마감 시각은 서버 0118 myr_prepare_cutoff) → 이벗 등록 → 성공한 줄만 배송준비중 · 주문 단위 3회 재시도
  *   runEbutShipSync()       매일 18시 크론 — 이벗에 등록된 배송준비중 · 배송중 줄 → 송장 · 배송완료 · 새 송장이면 고객 배송 시작 메일 → 남은 배송준비중 지연 표시
+ *   두 크론 모두 3번 다 실패한 주문은 실패 기록(0138)을 남긴다 → 운영 콘솔 "이벗 발주 실패"(홈 · 메뉴 배지 · 목록 · 상세)
  *   prepareManually(cutoff, dryRun)   이벗 연동 전 운영 수동 전환(운영 스크립트 `myr-ops.mjs prepare`) — 같은 대상 함수 · 이벗 등록 시각 없이
- * 이벗 키가 없으면 두 크론은 아무것도 하지 않고 { skipped: 'disabled' } — 판정 · 상태 전이는 전부 0077 RPC(백엔드 원칙 1).
+ * 이벗 키가 없으면 두 크론은 아무것도 하지 않고 { skipped: 'disabled' } — 판정 · 상태 전이는 전부 DB RPC(백엔드 원칙 1).
  */
-import { buildOrderList, groupByOrder, lineUpdatesFromStatus, parsePrepareLines, parseSyncLines, registeredItemIds, type PrepareLine } from '../ebut';
-import { isCourier } from '../ship-rules';
+import { parsePrepareLines, type PrepareLine } from '../ebut';
+import { runPrepare, runShipSync, type EbutRunDeps, type PrepareRun, type ShipSyncRun } from '../ebut-run';
 import { admin } from './admin.server';
 import { ebutConfig, ebutOrderStatus, ebutRegisterOrders } from './ebut.server';
 import { notifyOrderShipped } from './mail-events.server';
 
-const TRIES = 3;
+export type { PrepareRun, ShipSyncRun } from '../ebut-run';
 
-/** cutoff = 운영이 고른 시각(수동 발주) · null = 서버가 출고 마감(오늘 오전 11시 KST · 0118 myr_prepare_cutoff)으로 정한다 */
-async function prepareCandidates(cutoff: Date | null): Promise<PrepareLine[]> {
-	const { data, error } = await admin().rpc('myr_app_admin_prepare_candidates', { p_cutoff: cutoff ? cutoff.toISOString() : null });
+function deps(): EbutRunDeps {
+	return {
+		rpc: async (fn, args) => {
+			const { data, error } = await admin().rpc(fn, args);
+			return { data, error: error ? { message: error.message } : null };
+		},
+		cfg: ebutConfig(),
+		register: ebutRegisterOrders,
+		status: ebutOrderStatus,
+		notifyShipped: notifyOrderShipped,
+		log: (m) => console.error(m)
+	};
+}
+
+export const runEbutPrepare = (): Promise<PrepareRun> => runPrepare(deps());
+export const runEbutShipSync = (): Promise<ShipSyncRun> => runShipSync(deps());
+
+/** cutoff = 운영이 고른 시각(수동 발주) */
+async function prepareCandidates(cutoff: Date): Promise<PrepareLine[]> {
+	const { data, error } = await admin().rpc('myr_app_admin_prepare_candidates', { p_cutoff: cutoff.toISOString() });
 	if (error) throw new Error(`myr_app_admin_prepare_candidates failed: ${error.message}`);
 	return parsePrepareLines(data);
 }
@@ -26,87 +44,6 @@ async function markPrepared(itemIds: string[], ebut: boolean): Promise<{ count: 
 	if (error) throw new Error(`myr_app_admin_mark_prepared failed: ${error.message}`);
 	const r = (data ?? {}) as { count?: number; orders?: string[] };
 	return { count: r.count ?? 0, orders: Array.isArray(r.orders) ? r.orders : [] };
-}
-
-export type PrepareRun = { skipped?: 'disabled'; candidates: number; registered: number; failedOrders: string[] };
-
-export async function runEbutPrepare(): Promise<PrepareRun> {
-	const cfg = ebutConfig();
-	if (!cfg.ready) return { skipped: 'disabled', candidates: 0, registered: 0, failedOrders: [] };
-	const lines = await prepareCandidates(null);
-	let pending = groupByOrder(lines);
-	let registered = 0;
-	for (let t = 1; t <= TRIES && pending.size; t++) {
-		const failed = new Map<string, PrepareLine[]>();
-		for (const [orderId, orderLines] of pending) {
-			try {
-				const res = await ebutRegisterOrders(buildOrderList(orderLines, cfg));
-				const ok = registeredItemIds(res).filter((id) => orderLines.some((l) => l.itemId === id));
-				const marked = await markPrepared(ok, true);
-				registered += marked.count;
-				const left = orderLines.filter((l) => !ok.includes(l.itemId));
-				if (left.length) failed.set(orderId, left);
-			} catch (e) {
-				console.error(`[ebut] prepare order ${orderId} try ${t} failed:`, e instanceof Error ? e.message : e);
-				failed.set(orderId, orderLines);
-			}
-		}
-		pending = failed;
-	}
-	const failedOrders = [...pending.values()].map((ls) => ls[0]?.orderCode ?? '');
-	if (failedOrders.length) console.error(`[ebut] CRITICAL 결제완료 > 배송준비중 실패:\n${failedOrders.join('\n')}`);
-	return { candidates: lines.length, registered, failedOrders };
-}
-
-export type ShipSyncRun = { skipped?: 'disabled'; checked: number; shipped: number; delivered: number; mailed: number; delayed: number; failedOrders: string[] };
-
-export async function runEbutShipSync(): Promise<ShipSyncRun> {
-	const cfg = ebutConfig();
-	if (!cfg.ready) return { skipped: 'disabled', checked: 0, shipped: 0, delivered: 0, mailed: 0, delayed: 0, failedOrders: [] };
-	const db = admin();
-	const { data, error } = await db.rpc('myr_app_admin_ship_sync_candidates');
-	if (error) throw new Error(`myr_app_admin_ship_sync_candidates failed: ${error.message}`);
-	const all = parseSyncLines(data);
-	const courier = cfg.courier && isCourier(cfg.courier) ? cfg.courier : null;
-	let pending = groupByOrder(all);
-	let shipped = 0;
-	let delivered = 0;
-	let mailed = 0;
-	const mailedKeys = new Set<string>();
-	for (let t = 1; t <= TRIES && pending.size; t++) {
-		const failed = new Map<string, typeof all>();
-		for (const [orderId, lines] of pending) {
-			try {
-				const status = await ebutOrderStatus(lines.map((l) => ({ orderCodeNo: l.itemId })));
-				for (const u of lineUpdatesFromStatus(status, lines)) {
-					const { data: r, error: e } = await db.rpc('myr_app_admin_ship_line', { p_item_id: u.itemId, p_courier: courier, p_tracking_no: u.trackingNo, p_delivered: u.delivered });
-					if (e || !(r as { ok?: boolean })?.ok) throw new Error(`ship_line ${u.itemId}: ${e?.message ?? JSON.stringify(r)}`);
-					// 배송 완료는 서버가 정한다 — 택배사 완료(u.delivered) 또는 발송 10일 지남(0118 myr_line_auto_delivered) · 응답 delivered
-					const res = r as { newly_shipped?: boolean; delivered?: boolean; order_id: string; tracking_no: string; ship_status: string };
-					if (res.delivered) delivered++;
-					if (res.newly_shipped) {
-						shipped++;
-						// 같은 주문 · 같은 송장(한 박스)은 메일 한 통
-						const key = `${res.order_id}:${res.tracking_no}`;
-						if (!mailedKeys.has(key)) {
-							mailedKeys.add(key);
-							if ((await notifyOrderShipped(res.order_id, { courier: courier ?? '택배', trackingNo: res.tracking_no }))?.ok) mailed++;
-						}
-					}
-				}
-			} catch (e) {
-				console.error(`[ebut] ship sync order ${orderId} try ${t} failed:`, e instanceof Error ? e.message : e);
-				failed.set(orderId, lines);
-			}
-		}
-		pending = failed;
-	}
-	const failedOrders = [...pending.keys()];
-	if (failedOrders.length) console.error(`[ebut] CRITICAL 배송준비중/배송중 > 배송중/배송완료 실패:\n${failedOrders.join('\n')}`);
-	// 바인허브와 같다 — 송장 수집이 끝난 뒤에도 배송준비중인 줄은 지연
-	const { data: d, error: de } = await db.rpc('myr_app_admin_mark_delayed');
-	if (de) console.error('[ebut] mark_delayed failed:', de.message);
-	return { checked: all.length, shipped, delivered, mailed, delayed: typeof d === 'number' ? d : 0, failedOrders };
 }
 
 export type ManualPrepare = { dryRun: boolean; lines: PrepareLine[]; count: number; orders: string[] };

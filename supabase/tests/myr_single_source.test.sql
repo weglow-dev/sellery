@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(327);
+select plan(333);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -514,6 +514,13 @@ insert into _rules (label, pat, allowed) values
   ('초대를 쓴 첫 시각(크리에이터의 초대 가입) — 초대 목록의 상태 거르기(myr_app_admin_invite_list)는 다른 판정', $p$seller_id\s*=\s*s\.id\s+and\s+public\.myr_invite_list_state$p$, '{myr_seller_invited_at}'),
   ('크리에이터 대기(확인 전이거나 토스로 지급 가능 전)', $p$myr_seller_settle_verified\([^)]*\)\s+and\s+public\.myr_toss_ready$p$,            '{myr_admin_creator_waiting}'),
   ('운영 크리에이터 버튼(확인 · 다시 입력 요청 · 정지 · 복구)', $p$'restore'\s*,\s*public\.myr_seller_stopped$p$,                                                    '{myr_admin_creator_can}'),
+  -- 0138 이벗 발주 · 송장 수집 실패
+  ('발주할 줄(결제 완료 줄 + 배송 일을 할 줄)',         $p$myr_ship_status_awaiting_prepare\([^)]*\)\s+and\s+public\.myr_line_ship_work$p$,          '{myr_line_prepare_due}'),
+  ('이벗 실패 종류(prepare · sync)',                 $p$in\s*\(\s*'prepare'\s*,\s*'sync'\s*\)$p$,                                       '{myr_ebut_fail_kind_ok}'),
+  ('이벗 실패 이유(앞뒤 공백 · 300자)',               $p$left\(nullif\(btrim\(coalesce\(p_reason$p$,                                         '{myr_ebut_fail_reason}'),
+  ('이벗 실패 시도 수(1~10 · 없으면 3)',              $p$least\(greatest\(coalesce\(p_tries$p$,                                               '{myr_ebut_fail_tries}'),
+  ('송장 수집이 그 시각 뒤에 조회에 성공했나',         $p$ebut_checked_at\s*>$p$,                                                                '{myr_line_ebut_checked_since}'),
+  ('이벗 송장 수집 실패가 남은 줄(배송준비중 + 배송 일)', $p$myr_ship_status_preparing\(i\.ship_status\),\s*false\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_ebut_fail_line_open}'),
   -- 0137 운영 콘솔 크리에이터 정지 · 복구
   ('운영 사유 한도(있음 · 300자 — 다시 입력 요청 · 정지)', $p$char_length\((btrim\()?\w*note\)?\)\s*(>|<=)\s*300$p$,                       '{myr_admin_note_ok}'),
   ('정지 안내(가장 최근 정지 · 복구 기록이 정지일 때)', $p$action\s+in\s*\(\s*'stop'\s*,\s*'restore'\s*\)$p$,                                  '{myr_admin_creator_stop_info}'),
