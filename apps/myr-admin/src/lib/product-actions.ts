@@ -96,6 +96,8 @@ export function reviewMessage(code: string | undefined, max?: number): string {
 			return max != null ? `재고는 0~${max.toLocaleString('ko-KR')}개로 적어 주세요` : '재고를 확인해 주세요';
 		case 'BAD_EBUT_CODE':
 			return '이벗 상품코드는 영문 · 숫자 · - · _ 로 40자까지 적어 주세요';
+		case 'EBUT_CODE_NOT_FOUND':
+			return '이벗에 없는 상품코드예요 · 코드를 확인해 주세요';
 		case 'MFG_REQUIRED':
 			return '제조금액을 적어 주세요';
 		case 'BAD_AMOUNT':
@@ -116,11 +118,24 @@ export function reviewMessage(code: string | undefined, max?: number): string {
 	}
 }
 
-/** 처리 성공 문구 — 서버 응답 값(남은 재고 · 원장 보증금)을 글자로만 */
-export function reviewDoneMessage(decision: ProductDecision, r: { stock_left?: number | null; ebut_goods_code?: string | null; ledger?: { deposit_amount?: number } | null }, won: (n: number) => string): string {
+/** 이벗 상품코드를 넣은 순간의 확인 결과(0139 · 서버가 이벗에 물어본 결과) — off(키 없음)는 안내 없음 · missing 은 거절(EBUT_CODE_NOT_FOUND) */
+export type EbutCheck = { state: 'off' } | { state: 'found'; qty: number } | { state: 'missing' } | { state: 'slow' };
+export function ebutCheckNote(c: EbutCheck | null | undefined): string | null {
+	if (!c) return null;
+	if (c.state === 'found') return `이벗 재고 ${c.qty.toLocaleString('ko-KR')}개를 가져왔어요`;
+	if (c.state === 'slow') return '이벗 응답이 늦어지고 있어요 · 5분마다 다시 가져와요';
+	return null;
+}
+
+/** 처리 성공 문구 — 서버 응답 값(남은 재고 · 원장 보증금 · 이벗 코드 확인)을 글자로만 */
+export function reviewDoneMessage(
+	decision: ProductDecision,
+	r: { stock_left?: number | null; ebut_goods_code?: string | null; ledger?: { deposit_amount?: number } | null; ebut_check?: EbutCheck | null },
+	won: (n: number) => string
+): string {
 	switch (decision) {
 		case 'approve': {
-			const stock = r.ebut_goods_code ? '재고는 이벗에서 가져와요' : `재고 ${(r.stock_left ?? 0).toLocaleString('ko-KR')}개`;
+			const stock = r.ebut_goods_code ? (ebutCheckNote(r.ebut_check) ?? '재고는 이벗에서 가져와요') : `재고 ${(r.stock_left ?? 0).toLocaleString('ko-KR')}개`;
 			const ledger = r.ledger ? ` · 제조금액 원장 1차를 만들었어요(보증금 ${won(r.ledger.deposit_amount ?? 0)})` : '';
 			return `승인했어요 · 샵에 올라갔어요 · ${stock}${ledger}`;
 		}

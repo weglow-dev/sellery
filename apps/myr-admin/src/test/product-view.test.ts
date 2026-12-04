@@ -184,3 +184,13 @@ describe('처리 이력(0132) — 서버 기록 그대로 글자만', () => {
 		expect(manageView(detail(row())).log).toEqual([]);
 	});
 });
+
+describe('재고 칸 — 이벗 재고를 못 가져온 품절은 이유(0139 재고 출처 · 서버 값)', () => {
+	const stockOf = (x: Partial<AdminProductRow>) => manageView(detail(row({ stock_left: 0, ...x, console: con({ sold_out_live: true }) }))).info.find((i) => i.k === '재고');
+	it('이벗에 없는 코드 · 확인 전 · 그 밖', () => {
+		expect(stockOf({ ebut_goods_code: 'EB-X', ebut_stock: 'missing' })).toEqual({ k: '재고', v: '품절 · 이벗에 없는 코드', red: true });
+		expect(stockOf({ ebut_goods_code: 'EB-1', ebut_stock: 'unknown' })?.v).toBe('품절 · 이벗 재고 확인 전');
+		expect(stockOf({ ebut_goods_code: 'EB-1', ebut_stock: 'ok' })?.v).toBe('품절 · 0개');
+		expect(stockOf({ ebut_stock: 'none' })?.v).toBe('품절 · 0개');
+	});
+});

@@ -17,6 +17,10 @@
 			"schedule": "0 9 * * *"
 		},
 		{
+			"path": "/api/cron/ebut-stock",
+			"schedule": "*/5 * * * *"
+		},
+		{
 			"path": "/api/cron/settle",
 			"schedule": "0 4 * * *"
 		},

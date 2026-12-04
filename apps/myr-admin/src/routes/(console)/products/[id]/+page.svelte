@@ -4,7 +4,7 @@
 	import { products } from '$lib/mock/products.svelte';
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
 	import { won } from '$lib/format';
-	import { approveFormError, readActionResponse, reviewDoneMessage, toReviewItems } from '$lib/product-actions';
+	import { approveFormError, ebutCheckNote, readActionResponse, reviewDoneMessage, toReviewItems, type EbutCheck } from '$lib/product-actions';
 	import { manageView, reviewView } from '$lib/product-view';
 	import { app } from '$lib/state.svelte';
 	import { INPUT } from '$lib/ui';
@@ -46,7 +46,7 @@
 		if (!res) return { ok: false as const, msg: '네트워크 오류예요 · 잠시 후 다시 시도해 주세요' };
 		return readActionResponse<ReviewDone>(res);
 	}
-	type ReviewDone = { stock_left?: number | null; before?: number; ebut_goods_code?: string | null; ledger?: { deposit_amount?: number } | null };
+	type ReviewDone = { stock_left?: number | null; before?: number; ebut_goods_code?: string | null; ledger?: { deposit_amount?: number } | null; ebut_check?: EbutCheck | null };
 	/** 일시중지 · 다시 판매 · 판매 종료 — 끝나면 상세를 다시 읽는다(버튼 · 칩은 서버 값) */
 	async function decide(decision: 'pause' | 'resume' | 'end') {
 		if (busy) return;
@@ -118,7 +118,8 @@
 	async function saveEbut() {
 		const r = await post('ebut', { code: ebutIn });
 		if (!r.ok) return r.msg;
-		app.showToast(r.data.ebut_goods_code ? `이벗 상품코드를 ${r.data.ebut_goods_code}(으)로 저장했어요` : '이벗 상품코드를 지웠어요 · 재고 수정이 다시 열렸어요');
+		const note = ebutCheckNote(r.data.ebut_check);
+		app.showToast(r.data.ebut_goods_code ? `이벗 상품코드를 ${r.data.ebut_goods_code}(으)로 저장했어요${note ? ` · ${note}` : ''}` : '이벗 상품코드를 지웠어요 · 재고 수정이 다시 열렸어요');
 		modal = null;
 		await invalidateAll();
 	}
@@ -210,7 +211,7 @@
 			onclose={() => (modal = null)}
 			onok={approve}
 		>
-			<Field label="이벗 상품코드 (선택)" hint={ebutBlank ? '비워 두면 아래에 처음 재고를 직접 넣어요' : '재고는 이벗에서 가져와요 · 이벗 재고 연동 전까지는 샵에서 품절로 보여요'}>
+			<Field label="이벗 상품코드 (선택)" hint={ebutBlank ? '비워 두면 아래에 처음 재고를 직접 넣어요' : '승인하면 재고를 이벗에서 가져와요(5분마다) · 처음 재고는 넣지 않아요'}>
 				<input bind:value={ebutIn} maxlength="40" autocomplete="off" placeholder="예: EB2048101" class={INPUT} />
 			</Field>
 			{#if ebutBlank}

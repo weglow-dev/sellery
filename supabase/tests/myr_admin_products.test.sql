@@ -52,6 +52,8 @@ insert into public.myr_groupbuys (code, product_id, seller_id, discount_pct, sta
 values ('pgtapadm1', '00000000-0000-4000-8000-000000000f04', '00000000-0000-4000-8000-000000000e01', 15, '2026-12-01 00:00+09', '2026-12-31 00:00+09'),
        ('pgtapadm2', '00000000-0000-4000-8000-000000000f05', '00000000-0000-4000-8000-000000000e01', 20, '2026-12-01 00:00+09', '2026-12-31 00:00+09');
 
+-- 0139: 이벗 상품코드(EB-1)가 있는 상품은 이벗 재고 − 아직 안 나간 수량 — 이벗 재고 90 을 넣어 둔다
+insert into public.myr_ebut_stock (code, qty) values ('EB-1', 90);
 create temp table _l as select public.myr_app_admin_products('live', '2026-12-10 12:00+09') as r;
 create temp table _r as select public.myr_app_admin_products('review', '2026-12-10 12:00+09') as r;
 create temp table _e as select public.myr_app_admin_products('ended', '2026-12-10 12:00+09') as r;
@@ -94,7 +96,7 @@ select is(pg_temp.row_of((select r from _l), 'pgtap-adm-paused') -> 'groupbuy_pc
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-live') -> 'console' ->> 'sold_out_live')::boolean, true, '판매 중 + 품절 → 품절 표시');
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-rev') -> 'console' ->> 'sold_out_live')::boolean, false, '판매 중이지만 재고 남음 → 품절 아님');
 select is((pg_temp.row_of((select r from _r), 'pgtap-adm-new') -> 'console' ->> 'sold_out_live')::boolean, false, '심사 중(재고 0)은 품절로 표시하지 않는다');
-select is((pg_temp.row_of((select r from _l), 'pgtap-adm-rev') ->> 'stock_left')::int, 90, '남은 재고 = 입고 − 판매(myr_product_left)');
+select is((pg_temp.row_of((select r from _l), 'pgtap-adm-rev') ->> 'stock_left')::int, 90, '남은 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량(myr_product_left · 0139)');
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-rev') -> 'console' ->> 'stock_locked')::boolean, true, '이벗 상품코드가 있으면 재고 수정 잠금');
 select is((pg_temp.row_of((select r from _l), 'pgtap-adm-rev') -> 'console' ->> 'rev_open')::boolean, true, '판매 중 상품의 수정 심사 중 표시');
 select is(pg_temp.row_of((select r from _r), 'pgtap-adm-new') -> 'stock_left', 'null'::jsonb, '심사 전 상품은 남은 재고 null(표의 0 은 아직 안 넣음 · myr_product_was_approved)');

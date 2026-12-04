@@ -51,6 +51,8 @@ export type AdminProductRow = {
 	stock_left: number | null;
 	sold_out: boolean;
 	ebut_goods_code: string | null;
+	/** 0139 재고 출처(myr_ebut_stock_state) — none 이벗 코드 없음 · ok 이벗 재고 · missing 이벗에 없는 코드 · unknown 아직 못 가져옴 */
+	ebut_stock?: 'none' | 'ok' | 'missing' | 'unknown';
 	reject_reason: string | null;
 	reject_items: RejectItem[];
 	submitted_at: string | null;
@@ -111,6 +113,12 @@ export function kstStamp(iso: string | null | undefined): string {
 /** 서버 날 수 → "N일 전 승인" · "오늘 승인" */
 const ago = (days: number | null, what: string) => (days ? `${days}일 전 ${what}` : `오늘 ${what}`);
 const stockText = (r: AdminProductRow) => (r.stock_left === null ? '—' : `${r.stock_left.toLocaleString('ko-KR')}개`);
+/** 품절 이유 — 이벗 재고를 못 가져온 상품(서버 재고 출처별 표 · 0139) · 그 밖은 이유 없음 */
+const SOLD_OUT_WHY: Partial<Record<NonNullable<AdminProductRow['ebut_stock']>, string>> = { missing: '이벗에 없는 코드', unknown: '이벗 재고 확인 전' };
+const soldOutText = (r: AdminProductRow) => {
+	const why = r.ebut_stock ? SOLD_OUT_WHY[r.ebut_stock] : undefined;
+	return why ? `품절 · ${why}` : '품절 · 0개';
+};
 /** 상품 상태 칩 · 재고 글자 — 크리에이터 상세 상품 표도 같이 쓴다(글자만 · 판정은 서버 행 값) */
 export const productStatusChip = (r: Pick<AdminProductRow, 'status'>): Chip => STATUS_CHIP[r.status];
 export const productStockText = stockText;
@@ -192,7 +200,7 @@ export function manageView(d: AdminProductDetail) {
 			{ k: '가격', v: won(r.price), red: false },
 			{ k: '용량', v: r.unit || '—', red: false },
 			// 품절 표시는 목록과 같은 서버 값(sold_out_live — 판매 중일 때만)
-			{ k: '재고', v: r.stock_left === null ? '—' : k.sold_out_live ? '품절 · 0개' : stockText(r), red: k.sold_out_live },
+			{ k: '재고', v: r.stock_left === null ? '—' : k.sold_out_live ? soldOutText(r) : stockText(r), red: k.sold_out_live },
 			{ k: '최근 처리', v: ago(k.since_days, STATUS_DAYS[r.status]), red: false }
 		],
 		ebut: k.was_approved
