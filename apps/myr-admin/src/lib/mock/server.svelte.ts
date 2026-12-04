@@ -3,6 +3,7 @@
  *  화면(routes · components)은 여기서 받은 이름 · 칩 · 안내 · 버튼 목록 · 건수만 그린다 — 화면에서 상태를 다시 판정하지 않는다. */
 import { products } from './products.svelte';
 import { cs } from './cs.svelte';
+import { csCounts } from '../cs-counts.svelte';
 import { orderCounts } from '../order-counts.svelte';
 import { creatorCounts } from '../creator-counts.svelte';
 import { settle } from './settle.svelte';
@@ -589,7 +590,11 @@ class MockServer {
 			products: { n: products.counts.newReview + products.counts.revReview, hot: false },
 			creators: { n: creatorCounts.counts.settleWait + creatorCounts.counts.inviteAsk, hot: false },
 			orders: { n: orderCounts.counts.ebutFail, hot: orderCounts.counts.ebutFail > 0 },
-			cs: { n: cs.counts.inqOpen + cs.counts.pending + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail, hot: cs.counts.inqLate + cs.counts.creatorLate + cs.counts.refundRetry + cs.counts.pickupFail > 0 },
+			// 고객 문의 · 승인 전 요청 · 기한 지남은 서버(0140) · 환불 실패 · 회수는 교환 · 환불 운영 단계 전까지 목
+			cs: {
+				n: csCounts.counts.inquiryWaiting + csCounts.counts.claimWaiting + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail,
+				hot: csCounts.counts.late + cs.counts.refundRetry + cs.counts.pickupFail > 0
+			},
 			talk: { n: talk.counts.waiting, hot: false },
 			settle: { n: settle.counts.noMfg, hot: false },
 			// 세금계산서는 지급 안 하위 화면(시안 2026-12-01) — 지급 배지에 확인 대기 · 기한 지남을 더한다
