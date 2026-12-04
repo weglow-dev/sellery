@@ -9,6 +9,8 @@
  */
 
 export const EBUT_BASE_URL = 'https://zuzfzmjszb.apigw.ntruss.com/OrderSheet/v2';
+/** 재고 조회(stockstatus) — 주문과 다른 경로(바인허브 EbutStockService 와 같은 주소) */
+export const EBUT_STOCK_URL = 'https://zuzfzmjszb.apigw.ntruss.com/Stock/v2';
 
 /** 이벗 설정 — 앱이 env(EBUT_*)에서 읽어 `configureMyrCore` 로 넣는다 */
 export type EbutConfig = {
@@ -29,6 +31,27 @@ const REQUIRED: (keyof EbutConfig)[] = ['id', 'custCode', 'apiKey', 'ordShop', '
 /** 필수 키가 다 있나 — 하나라도 비면 연동 꺼짐 */
 export const ebutReady = (c: EbutConfig): boolean => REQUIRED.every((k) => typeof c[k] === 'string' && (c[k] as string).trim() !== '');
 export const ebutMissing = (c: EbutConfig): string[] => REQUIRED.filter((k) => !(typeof c[k] === 'string' && (c[k] as string).trim() !== ''));
+/** 재고 조회만 — 계정 키 셋(id · custCode · apiKey)이면 된다(보내는 사람 정보는 발주에만 필요 · 운영 콘솔은 이것만 넣는다) */
+const STOCK_REQUIRED: (keyof EbutConfig)[] = ['id', 'custCode', 'apiKey'];
+export const ebutStockReady = (c: EbutConfig): boolean => STOCK_REQUIRED.every((k) => typeof c[k] === 'string' && (c[k] as string).trim() !== '');
+
+/* ---------------- 재고(stockstatus) ---------------- */
+
+/** 이벗 재고 한 줄 — 상품코드(prodCode) · 재고(boptcodeQty) */
+export type EbutStockRow = { code: string; qty: number };
+/** stockstatus 의 data → 재고 줄. 바인허브와 같다: 재고가 숫자가 아니면 0 · 코드가 비면 버린다(같은 코드 · 길이는 DB 가 정리 — 0139 myr_ebut_stock_rows) */
+export function parseEbutStock(data: unknown): EbutStockRow[] {
+	if (!Array.isArray(data)) return [];
+	const out: EbutStockRow[] = [];
+	for (const r of data as Record<string, unknown>[]) {
+		if (!r || typeof r !== 'object') continue;
+		const code = String(r.prodCode ?? '').trim();
+		if (!code) continue;
+		const n = typeof r.boptcodeQty === 'number' ? r.boptcodeQty : typeof r.boptcodeQty === 'string' && r.boptcodeQty.trim() !== '' ? Number(r.boptcodeQty) : NaN;
+		out.push({ code, qty: Number.isFinite(n) ? Math.trunc(n) : 0 });
+	}
+	return out;
+}
 
 /* ---------------- 시각 ---------------- */
 

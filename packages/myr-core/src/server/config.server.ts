@@ -27,7 +27,7 @@ export type MyrCoreConfig = {
 	mailFrom?: string;
 	/** 샵 주소(메일 링크 오리진) — 샵은 PUBLIC_SITE_URL, 콘솔은 샵 주소 환경변수. 형식이 어긋나면 기본값(`site.ts`) */
 	shopUrl?: string;
-	/** 이벗(EBUT_*) — 하나라도 비면 연동 꺼짐(`ebut.ts` ebutReady). 샵만 넣는다(이벗 호출은 샵 크론 한 곳 · 결정 12) */
+	/** 이벗(EBUT_*) — 하나라도 비면 발주 · 송장 수집 꺼짐(`ebut.ts` ebutReady) · 재고 조회는 계정 키 셋(id · custCode · apiKey · ebutStockReady). 샵은 전부 · 운영 콘솔은 재고 조회 키 셋만(0139 — 이벗 호출은 패키지 함수 한 곳 · 결정 12) */
 	ebutId?: string;
 	ebutCustCode?: string;
 	ebutApiKey?: string;

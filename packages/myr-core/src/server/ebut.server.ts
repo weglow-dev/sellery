@@ -2,9 +2,10 @@
  * 이벗 OrderSheet API 호출 — 한 곳(바인허브 EbutOrderService 와 같은 규칙). 인증 헤더 `Bearer {api key}` · 응답 `status !== 'ok'` → EbutStatusNotOkError.
  *   ebutRegisterOrders(orderList)   ordercreatem — id · custCode 는 orderList 원소마다(호출부가 조립) · 반환은 응답 전체(result 배열로 부분 성공 판정)
  *   ebutOrderStatus(codeList)       orderstatus(codeType 2) — id · custCode 를 여기서 넣는다 · 반환은 data 배열
+ *   ebutStockStatus(timeoutMs)      Stock/v2/stockstatus — 계정 키 셋만 있으면 된다(ebutStockReady) · 반환은 data 배열(바인허브처럼 status 칸은 보지 않는다)
  * 키는 `configureMyrCore`(EBUT_*) — 비면 `ebutConfig()` 가 ready:false 이고, 호출하면 EbutConfigError.
  */
-import { EBUT_BASE_URL, ebutReady, type EbutConfig } from '../ebut';
+import { EBUT_BASE_URL, EBUT_STOCK_URL, ebutReady, ebutStockReady, type EbutConfig } from '../ebut';
 import { myrConfig } from './config.server';
 
 /** name 을 정해 둔다 — 실패 이유(ebut-run ebutFailReason)가 오류 종류를 이름으로 가른다(번들러가 클래스 이름을 줄여도 그대로) */
@@ -30,6 +31,8 @@ export function ebutConfig(): EbutConfig & { ready: boolean } {
 	};
 	return { ...e, ready: ebutReady(e) };
 }
+/** 재고 조회를 할 수 있나(계정 키 셋) — 운영 콘솔 · 샵 크론 */
+export const ebutStockConfigured = (): boolean => ebutStockReady(ebutConfig());
 
 async function ebutRequest(endpoint: string, payload: unknown, timeoutMs = 20_000): Promise<Record<string, unknown>> {
 	const c = ebutConfig();
@@ -55,4 +58,21 @@ export async function ebutOrderStatus(codeList: { orderCodeNo: string }[]): Prom
 	const c = ebutConfig();
 	const json = await ebutRequest('orderstatus', { id: c.id, custCode: c.custCode, codeType: '2', codeList });
 	return Array.isArray(json.data) ? json.data : [];
+}
+
+/** 이벗 재고 — 바인허브 fetchStockData 와 같이 HTTP 오류만 실패로 본다 · data 가 배열이 아니면 실패(빈 값으로 전부 품절이 되지 않게) */
+export async function ebutStockStatus(timeoutMs = 20_000): Promise<unknown[]> {
+	const c = ebutConfig();
+	if (!ebutStockReady(c)) throw new EbutConfigError('ebut stock not configured');
+	const base = (myrConfig().ebutApiUrl ?? EBUT_STOCK_URL).replace(/\/+$/, '');
+	const res = await fetch(`${base}/stockstatus`, {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${c.apiKey}`, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ id: c.id, custCode: c.custCode }),
+		signal: AbortSignal.timeout(timeoutMs)
+	});
+	if (!res.ok) throw new Error(`ebut stockstatus HTTP ${res.status}`);
+	const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+	if (!json || !Array.isArray(json.data)) throw new EbutStatusNotOkError('ebut stockstatus no data');
+	return json.data;
 }

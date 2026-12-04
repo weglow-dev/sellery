@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approveFormError, digitsOf, parseEbutInput, parseReviewInput, parseRevisionInput, parseStockInput, readActionResponse, reviewDoneMessage, reviewMessage, toReviewItems } from '../lib/product-actions';
+import { approveFormError, digitsOf, ebutCheckNote, parseEbutInput, parseReviewInput, parseRevisionInput, parseStockInput, readActionResponse, reviewDoneMessage, reviewMessage, toReviewItems } from '../lib/product-actions';
 
 const won = (n: number) => `₩${n.toLocaleString('ko-KR')}`;
 
@@ -113,5 +113,21 @@ describe('문구', () => {
 		expect(no).toEqual({ ok: false, msg: '재고는 0~99,999개로 적어 주세요' });
 		const broken = await readActionResponse(new Response('oops', { status: 500 }));
 		expect(broken.ok).toBe(false);
+	});
+});
+
+describe('이벗 상품코드 확인 문구(0139)', () => {
+	it('있음 · 응답 없음 · 키 없음 · 없는 코드(거절)', () => {
+		expect(ebutCheckNote({ state: 'found', qty: 1200 })).toBe('이벗 재고 1,200개를 가져왔어요');
+		expect(ebutCheckNote({ state: 'slow' })).toBe('이벗 응답이 늦어지고 있어요 · 5분마다 다시 가져와요');
+		expect(ebutCheckNote({ state: 'off' })).toBeNull();
+		expect(ebutCheckNote(null)).toBeNull();
+		expect(reviewMessage('EBUT_CODE_NOT_FOUND')).toBe('이벗에 없는 상품코드예요 · 코드를 확인해 주세요');
+	});
+	it('승인 토스트 — 이벗 코드로 승인하면 확인 결과 · 키 없으면 예전 문구', () => {
+		const won = (n: number) => `₩${n}`;
+		expect(reviewDoneMessage('approve', { ebut_goods_code: 'EB-1', ebut_check: { state: 'found', qty: 30 } }, won)).toBe('승인했어요 · 샵에 올라갔어요 · 이벗 재고 30개를 가져왔어요');
+		expect(reviewDoneMessage('approve', { ebut_goods_code: 'EB-1', ebut_check: { state: 'slow' } }, won)).toContain('이벗 응답이 늦어지고 있어요');
+		expect(reviewDoneMessage('approve', { ebut_goods_code: 'EB-1', ebut_check: { state: 'off' } }, won)).toBe('승인했어요 · 샵에 올라갔어요 · 재고는 이벗에서 가져와요');
 	});
 });
