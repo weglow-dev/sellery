@@ -1,5 +1,5 @@
 /**
- * 운영 콘솔 주문 화면 — 서버 응답(0133 `myr_app_admin_orders` · `myr_app_admin_order`)을 화면 모양으로(목록 · 상세 · 처리 이력 · 0134 송장 · 배송 완료 창 문구).
+ * 운영 콘솔 주문 화면 — 서버 응답(0133 `myr_app_admin_orders` · `myr_app_admin_order`)을 화면 모양으로(목록 · 상세 · 처리 이력 · 0134 송장 · 배송 완료 창 문구 · 0138 이벗 실패).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/order-view.test.ts`.
  * 판정(탭 · 배송 완료 예외 · 발송 날 수 · 배송 준비 중 · 버튼 · 가림 · 남은 금액)은 서버 `console` · 행 값을 그대로 쓰고, 여기서는 글자 · 칩만 고른다(백엔드 원칙 1).
  * 송장 상자 묶기는 고객 주문 화면과 같은 공용 `shipBoxes`(줄 JSON 도 같은 myr_order_item_json).
@@ -31,7 +31,12 @@ export type AdminOrderConsole = {
 	partial_refund: boolean;
 	/** 남은 금액(myr_order_net) */
 	net: number;
+	/** 0138 이벗 실패 종류(myr_order_ebut_fail) — 발주 · 송장 수집 · 없으면 null */
+	ebut_fail: EbutFailKind | null;
 };
+export type EbutFailKind = 'prepare' | 'sync';
+/** 0138 myr_order_ebut_fail — 아직 실패한 줄마다 상품명 · 옵션 · 우리 상품코드(이벗 주문 등록 코드) */
+export type AdminEbutFail = { kind: EbutFailKind; at: string; reason: string | null; tries: number; items: { id: string; name: string; option: string | null; code: string | null }[] };
 
 /** 0133 myr_admin_order_row */
 export type AdminOrderRow = {
@@ -65,7 +70,7 @@ export type AdminOrderLog = {
 	at: string;
 	by: 'auto' | 'operator';
 	action: string;
-	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string; before?: string; before_courier?: string; delivered_at?: string };
+	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string; before?: string; before_courier?: string; delivered_at?: string; tries?: number };
 };
 /** 상세 줄 — 고객 화면과 같은 줄(OrderItem) + 운영 칸 */
 export type AdminOrderLine = OrderItem & { refundAmount: number; hasRefund: boolean; sellerId: string; ebut: boolean; overdue: boolean; /** 배송 중인 대상 줄(0134 myr_line_in_transit) — 정정 창 고칠 상자 */ inTransit: boolean };
@@ -78,6 +83,7 @@ export type AdminOrderDetail = {
 	lines: AdminOrderLine[];
 	claims: AdminOrderClaim[];
 	log: AdminOrderLog[];
+	ebut_fail: AdminEbutFail | null;
 };
 
 /** 서버 줄 JSON → 상세 줄(공용 itemFromJson + 운영 칸) */
@@ -121,6 +127,14 @@ export function statusChip(k: AdminOrderConsole): Chip {
 const overdueChip = (k: AdminOrderConsole, withDays: boolean): Chip | null =>
 	k.overdue ? { label: withDays ? `배송 완료 예외 · 발송 ${k.overdue_days ?? 0}일째` : '배송 완료 예외', tone: 'red' } : null;
 const claimChip = (k: AdminOrderConsole): Chip | null => (k.claim ? { label: '교환 · 환불 요청', tone: 'orange' } : null);
+/** 이벗 실패 칩 · 둘째 줄 글자 — 서버 종류별 표(시안 §6-1 "이벗 발주 실패" · 송장 수집 실패는 같은 모양) */
+const EBUT_FAIL_NAME: Record<EbutFailKind, string> = { prepare: '이벗 발주 실패', sync: '이벗 송장 수집 실패' };
+const ebutFailChip = (k: AdminOrderConsole): Chip | null => (k.ebut_fail ? { label: EBUT_FAIL_NAME[k.ebut_fail], tone: 'red' } : null);
+/** 상세 빨간 상자(시안 §6-2) — 종류별 안내 세 줄 */
+const EBUT_FAIL_BOX: Record<EbutFailKind, (f: AdminEbutFail) => string[]> = {
+	prepare: (f) => [`이벗 발주가 ${f.tries}번 실패했어요(${kstStamp(f.at)})`, '이벗 관리자에서 아래 상품코드로 상품이 등록돼 있는지 확인해 주세요', '해결하면 다음 영업일 11시에 다시 발주돼요'],
+	sync: (f) => [`이벗 송장 수집이 ${f.tries}번 실패했어요(${kstStamp(f.at)})`, '이벗 관리자에서 아래 상품의 출고 · 송장을 확인해 주세요', '오후 6시 수집 때 다시 가져와요 · 급하면 [송장 입력]으로 직접 넣어 주세요']
+};
 
 const creatorText = (r: AdminOrderRow) => (r.seller ? `${r.seller.name}${r.seller_more ? ` 외 ${r.seller_more}명` : ''}` : '—');
 const titleOf = (r: AdminOrderRow) => (r.first ? `${r.first.name}${r.more ? ` 외 ${r.more}개` : ` × ${r.first.qty}`}` : '—');
@@ -130,8 +144,10 @@ const titleOf = (r: AdminOrderRow) => (r.first ? `${r.first.name}${r.more ? ` �
 export function listView(res: AdminOrderList) {
 	const rows = res.rows.map((r) => {
 		const k = r.console;
-		const chips = [statusChip(k), overdueChip(k, true), claimChip(k), k.partial_refund ? ({ label: '부분 환불', tone: 'grey' } as Chip) : null].filter((c): c is Chip => !!c);
-		const ship = r.tracking_no
+		const chips = [statusChip(k), ebutFailChip(k), overdueChip(k, true), claimChip(k), k.partial_refund ? ({ label: '부분 환불', tone: 'grey' } as Chip) : null].filter((c): c is Chip => !!c);
+		const ship = k.ebut_fail
+			? `${EBUT_FAIL_NAME[k.ebut_fail]}(확인 필요)`
+			: r.tracking_no
 			? `${r.courier ?? '택배'} ${r.tracking_no}`
 			: k.tab === 'paid'
 				? k.preparing
@@ -184,7 +200,7 @@ export function detailView(d: AdminOrderDetail) {
 	return {
 		code: r.code,
 		title: displayCode(r.code),
-		headChips: [statusChip(k), overdueChip(k, false), claimChip(k)].filter((c): c is Chip => !!c),
+		headChips: [statusChip(k), ebutFailChip(k), overdueChip(k, false), claimChip(k)].filter((c): c is Chip => !!c),
 		sub: `${r.paid_at ? `${kstDay(r.paid_at)} 결제` : `${kstDay(r.created_at)} 주문`} · ${r.buyer}`,
 		lines: d.lines.map((l) => ({
 			id: l.id,
@@ -209,8 +225,9 @@ export function detailView(d: AdminOrderDetail) {
 		/** 송장 상자 — 보통 하나(single) · 크리에이터가 나눠 보내면 상자마다 담긴 상품 */
 		ship: boxes.map((b) => ({ carrier: b.courier ?? '택배', tracking: b.trackingNo, shippedText: kstDay(b.shippedAt), names: single ? null : b.names.join(', ') })),
 		done,
-		noShip:
-			k.tab === 'paid'
+		noShip: k.ebut_fail
+			? { text: EBUT_FAIL_NAME[k.ebut_fail], tone: 'red' as Tone }
+			: k.tab === 'paid'
 				? k.preparing
 					? { text: '이벗 발주됨 · 오후 6시 송장 수집', tone: 'grey' as Tone }
 					: { text: '아직 입력하지 않았어요', tone: 'orange' as Tone }
@@ -225,6 +242,14 @@ export function detailView(d: AdminOrderDetail) {
 					title: '자동으로 배송 완료되지 않는 주문이에요',
 					cases: ['운영이 직접 입력한 송장', '이벗에서 취소된 주문', '송장 수집이 실패한 경우'],
 					foot: '택배 조회로 도착을 확인한 뒤 [배송 완료]로 기록해 주세요'
+				}
+			: null,
+		/** 이벗 실패 빨간 상자(송장 칸 위) — 서버 판정 그대로 · 줄마다 상품명 · 상품코드([복사]) */
+		ebutFail: d.ebut_fail
+			? {
+					lines: EBUT_FAIL_BOX[d.ebut_fail.kind](d.ebut_fail),
+					reason: d.ebut_fail.reason,
+					items: d.ebut_fail.items.map((i) => ({ id: i.id, name: i.option ? `${i.name} · ${i.option}` : i.name, code: i.code }))
 				}
 			: null,
 		log: orderLogView(d.log),
@@ -244,6 +269,8 @@ export function orderLogText(e: Pick<AdminOrderLog, 'action' | 'detail'>): strin
 			return `${d.method ? `${d.method} ` : ''}결제 완료${d.amount !== undefined ? ` · ${won(d.amount)}` : ''}`;
 		case 'ebut_registered':
 			return '이벗 발주 · 배송 준비 중';
+		case 'ebut_fail':
+			return [`${EBUT_FAIL_NAME[d.kind as EbutFailKind] ?? EBUT_FAIL_NAME.prepare}${d.tries ? `(${d.tries}번)` : ''}`, d.reason ?? null].filter(Boolean).join(' · ');
 		case 'shipped':
 			return `${d.ebut ? '이벗 송장 수집' : '송장 입력'} · ${d.courier ?? '택배'} ${d.tracking_no ?? ''}`.trim();
 		case 'delivered':
@@ -280,9 +307,9 @@ export function deliverFailText(r: { code?: string; message?: string; shippedAt?
 }
 
 /** 홈 · 메뉴 숫자(0133 myr_app_admin_order_counts) */
-export type AdminOrderCounts = { overdue: number; overdueOldest: number | null };
+export type AdminOrderCounts = { overdue: number; overdueOldest: number | null; /** 0138 이벗 발주 · 송장 수집 실패 주문 수(홈 "이벗 발주 실패" · 주문 메뉴 배지) */ ebutFail: number };
 export function orderCountsFromJson(v: unknown): AdminOrderCounts | null {
 	if (!v || typeof v !== 'object') return null;
 	const o = v as Record<string, unknown>;
-	return { overdue: typeof o.overdue === 'number' ? o.overdue : 0, overdueOldest: typeof o.overdue_oldest === 'number' ? o.overdue_oldest : null };
+	return { overdue: typeof o.overdue === 'number' ? o.overdue : 0, overdueOldest: typeof o.overdue_oldest === 'number' ? o.overdue_oldest : null, ebutFail: typeof o.ebut_fail === 'number' ? o.ebut_fail : 0 };
 }

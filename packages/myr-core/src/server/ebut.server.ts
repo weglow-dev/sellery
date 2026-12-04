@@ -7,8 +7,13 @@
 import { EBUT_BASE_URL, ebutReady, type EbutConfig } from '../ebut';
 import { myrConfig } from './config.server';
 
-export class EbutConfigError extends Error {}
-export class EbutStatusNotOkError extends Error {}
+/** name 을 정해 둔다 — 실패 이유(ebut-run ebutFailReason)가 오류 종류를 이름으로 가른다(번들러가 클래스 이름을 줄여도 그대로) */
+export class EbutConfigError extends Error {
+	override name = 'EbutConfigError';
+}
+export class EbutStatusNotOkError extends Error {
+	override name = 'EbutStatusNotOkError';
+}
 
 export function ebutConfig(): EbutConfig & { ready: boolean } {
 	const c = myrConfig();

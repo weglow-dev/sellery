@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { detailView } from '$lib/order-view';
 	import Chip from '$lib/components/Chip.svelte';
+	import CopyButton from '$lib/components/CopyButton.svelte';
 	import DetailCard from '$lib/components/DetailCard.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import InfoRow from '$lib/components/InfoRow.svelte';
@@ -13,7 +14,7 @@
 	 *  머리(뒤로 · 주문번호 · 상태 · 배송 완료 예외 칩) · 왼쪽 주문 줄 · 수취인 · 결제 · 처리 이력
 	 *  / 오른쪽 고정 패널(송장 — 배송 완료 예외면 빨간 안내 상자 · [송장 입력] 또는 [송장 정정] [배송 완료]).
 	 *  읽기는 실데이터(0133 myr_app_admin_order · 글자는 lib/order-view.ts) · 버튼은 서버 can 그대로 · 창은 OrderModals(0134 /api/orders/[code]/ship · /deliver — 성공하면 다시 읽는다).
-	 *  예외 환불은 교환 · 환불 단계에서. 이벗 발주 실패 안내는 서버 기록이 생기면(작업 순서 14). 수취인 [보기]는 서버가 열람 기록을 남긴다 */
+	 *  예외 환불은 교환 · 환불 단계에서. 이벗 발주 · 송장 수집 실패면 송장 칸 위 빨간 상자(0138 myr_order_ebut_fail · 시안 §6-2 · 줄마다 상품코드 [복사]). 수취인 [보기]는 서버가 열람 기록을 남긴다 */
 	let { data } = $props();
 	const v = $derived(data.detail ? detailView(data.detail) : null);
 	const has = (a: string) => !!v?.actions.includes(a as never);
@@ -39,6 +40,20 @@
 
 {#snippet shipBody()}
 	{#if v}
+		{#if v.ebutFail}
+			<div class="mb-2.5 rounded-[14px] bg-danger/10 px-4 pt-3.5 pb-2.5">
+				{#each v.ebutFail.lines as l (l)}<p class="py-px text-[13.5px] leading-[1.55] font-bold text-danger-fg">{l}</p>{/each}
+				{#if v.ebutFail.reason}<p class="pt-1.5 text-[12.5px] leading-[1.5] text-white/60">이유 · {v.ebutFail.reason}</p>{/if}
+				<div class="mt-2.5 flex flex-col gap-1.5 border-t border-danger/20 pt-2.5">
+					{#each v.ebutFail.items as it (it.id)}
+						<div class="flex min-w-0 items-center gap-2 text-[13.5px]">
+							<span class="min-w-0 flex-1 truncate text-white/82">{it.name}</span>
+							{#if it.code}<span class="shrink-0 font-mono text-[12.5px] text-white/70">{it.code}</span><CopyButton text={it.code} what="상품코드" />{/if}
+						</div>
+					{/each}
+				</div>
+			</div>
+		{/if}
 		{#if v.overdue}
 			<div class="mb-2.5 rounded-[14px] bg-danger/10 px-4 pt-3.5 pb-2">
 				<p class="pb-1.5 text-[13.5px] leading-[1.55] font-semibold text-danger-fg">{v.overdue.title}</p>
@@ -60,7 +75,7 @@
 				{/each}
 				<InfoRow k="배송 완료" tone={v.done.tone === 'red' ? 'red' : 'plain'}>{v.done.text}</InfoRow>
 			{:else}
-				<InfoRow k="송장" tone={v.noShip.tone === 'orange' ? 'orange' : v.noShip.tone === 'grey' ? 'grey' : 'plain'}>{v.noShip.text}</InfoRow>
+				<InfoRow k="송장" tone={v.noShip.tone === 'orange' ? 'orange' : v.noShip.tone === 'grey' ? 'grey' : v.noShip.tone === 'red' ? 'red' : 'plain'}>{v.noShip.text}</InfoRow>
 			{/if}
 		</div>
 	{/if}

@@ -29,7 +29,8 @@ export async function getOrder(code: string): Promise<AdminOrderDetail | null> {
 		recipient: r.recipient as AdminOrderDetail['recipient'],
 		lines: (r.lines ?? []).map(lineFromJson).filter((l): l is AdminOrderLine => !!l),
 		claims: r.claims ?? [],
-		log: r.log ?? []
+		log: r.log ?? [],
+		ebut_fail: (r.ebut_fail as AdminOrderDetail['ebut_fail']) ?? null
 	};
 }
 
