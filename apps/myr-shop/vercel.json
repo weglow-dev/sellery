@@ -21,6 +21,14 @@
 			"schedule": "*/5 * * * *"
 		},
 		{
+			"path": "/api/cron/ebut-pickup",
+			"schedule": "*/5 * * * *"
+		},
+		{
+			"path": "/api/cron/ebut-pickup-sync",
+			"schedule": "0 1 * * *"
+		},
+		{
 			"path": "/api/cron/settle",
 			"schedule": "0 4 * * *"
 		},
