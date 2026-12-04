@@ -2,6 +2,7 @@
  *  화면(routes/cs/**)은 여기서 받은 칩 · 안내 · 버튼 · 건수 · 빈 상태 문구만 그린다 — 화면에서 상태를 다시 판정하지 않는다.
  *  시드는 시안 "MYR Admin PC" seed() 의 claims · inquiries 를 seed.ts 크리에이터 · catalog.ts 상품에 맞추고 날짜를 +5일(NOW = 11월 17일(화) 오전 10:20) 옮긴 것 */
 import { creatorOf, productOf } from './catalog';
+import { csCounts } from '../cs-counts.svelte';
 import { ME, NOW } from './seed';
 import type { Chip, LogEntry, Tone } from './types';
 
@@ -621,7 +622,8 @@ class CsServer {
 				key: 'inquiries',
 				label: '고객 문의',
 				href: '/cs/inquiries',
-				n: c.inqOpen + c.pending
+				// 답변 대기 문의 + 승인 전 요청 — 서버(0140)
+				n: csCounts.counts.inquiryWaiting + csCounts.counts.claimWaiting
 			}
 		];
 	}

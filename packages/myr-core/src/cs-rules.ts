@@ -190,8 +190,9 @@ export function parseCsThread(json: unknown): CsThread | null {
 export const parseCsThreads = (json: unknown): CsThread[] => (Array.isArray(json) ? json.map(parseCsThread).filter((t): t is CsThread => t !== null) : []);
 
 /* ---------------- RPC 결과 ---------------- */
-export type CsFailCode = 'NOT_FOUND' | 'BAD_TYPE' | 'BAD_BODY' | 'BAD_ACTOR' | 'CLOSED' | 'RATE_LIMITED' | 'DB_ERROR';
-const FAIL_CODES: readonly string[] = ['NOT_FOUND', 'BAD_TYPE', 'BAD_BODY', 'BAD_ACTOR', 'CLOSED', 'RATE_LIMITED', 'DB_ERROR'];
+/** ANSWERED — 답변은 한 번(0140 · 크리에이터 · 운영은 답변 대기일 때만 · 고객이 다시 물으면 다시 답변 대기) */
+export type CsFailCode = 'NOT_FOUND' | 'BAD_TYPE' | 'BAD_BODY' | 'BAD_ACTOR' | 'CLOSED' | 'ANSWERED' | 'RATE_LIMITED' | 'DB_ERROR';
+const FAIL_CODES: readonly string[] = ['NOT_FOUND', 'BAD_TYPE', 'BAD_BODY', 'BAD_ACTOR', 'CLOSED', 'ANSWERED', 'RATE_LIMITED', 'DB_ERROR'];
 export const isCsFailCode = (v: unknown): v is CsFailCode => typeof v === 'string' && FAIL_CODES.includes(v);
 
 export type CsOpenResult =
@@ -218,6 +219,7 @@ export const CS_FAIL_MESSAGES: Record<CsFailCode, string> = {
 	BAD_BODY: CS_OPEN_FIELD_MESSAGES.body,
 	BAD_ACTOR: '권한이 없어요',
 	CLOSED: '처리 종료된 문의예요 — 추가 문의는 새로 접수해주세요',
+	ANSWERED: '이미 답변한 문의예요 — 고객이 다시 물으면 답할 수 있어요',
 	RATE_LIMITED: '요청이 많아요 — 잠시 후 다시 시도해주세요',
 	DB_ERROR: '잠시 후 다시 시도해주세요'
 };

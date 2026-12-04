@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(337);
+select plan(340);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -373,7 +373,7 @@ insert into _rules (label, pat, allowed) values
   -- 0116 크리에이터 콘솔 화면 값
   ('크리에이터 답변을 기다리는 요청(처리 대기)', $p$\mr\.status\s*(=|<>)\s*'pending'$p$,                    '{myr_claim_waiting}'),
   ('답변을 기다리는 문의(답변 대기)',          $p$\mstatus\s*(=|<>)\s*'OPEN'$p$,                              '{myr_cs_waiting}'),
-  ('답변 기한(접수 + 설정 일수)',               $p$make_interval\(days\s*=>\s*public\.myr_claim_answer_days$p$, '{myr_claim_due_json}'),
+  ('답변 기한(설정 일수 — 교환 · 환불 요청 · 문의 같이 · 0140)', $p$make_interval\(days\s*=>\s*public\.myr_claim_answer_days$p$, '{myr_answer_window}'),
   ('콘솔 주문 상태 · 탭(요청 → 환불 → 배송)',   $p$'claim_'\s*\|\||'partial_refunded'$p$,                     '{myr_seller_order_state,myr_seller_order_tab}'),
   ('콘솔 상품 탭 · 홈 개수 · 메뉴 · 수정 화면',  $p$'home_pending'|'opens_review'$p$,                            '{myr_seller_product_console}'),
   ('다음 정산 보류 이유 { code, label, all }',   $p$myr_seller_hold_reasons\(p_seller\)$p$,                          '{myr_seller_next_hold_json}'),
@@ -514,6 +514,10 @@ insert into _rules (label, pat, allowed) values
   ('초대를 쓴 첫 시각(크리에이터의 초대 가입) — 초대 목록의 상태 거르기(myr_app_admin_invite_list)는 다른 판정', $p$seller_id\s*=\s*s\.id\s+and\s+public\.myr_invite_list_state$p$, '{myr_seller_invited_at}'),
   ('크리에이터 대기(확인 전이거나 토스로 지급 가능 전)', $p$myr_seller_settle_verified\([^)]*\)\s+and\s+public\.myr_toss_ready$p$,            '{myr_admin_creator_waiting}'),
   ('운영 크리에이터 버튼(확인 · 다시 입력 요청 · 정지 · 복구)', $p$'restore'\s*,\s*public\.myr_seller_stopped$p$,                                                    '{myr_admin_creator_can}'),
+  -- 0140 운영 콘솔 고객 문의
+  ('48시간 넘은 미답변 문의(답변 대기 + 마지막 고객 메시지에서 답변 기한)', $p$last_message_at\s*\+\s*public\.myr_answer_window$p$,           '{myr_cs_overdue}'),
+  ('교환 · 환불 요청 답변 기한 지남',                     $p$created_at\s*\+\s*public\.myr_answer_window\(\)\s*<=$p$,                   '{myr_claim_overdue}'),
+  ('반려된 교환 · 환불 요청',                              $p$\mr\.status\s*=\s*'rejected'$p$,                                                '{myr_claim_rejected}'),
   -- 0139 이벗 재고
   ('재고를 잡고 있는 줄(살아 있는 주문 · 입금 대기 포함 + 남은 수량) — 직접 재고 판매 수량 · 이벗 재고 안 나간 수량이 같이', $p$myr_order_status_alive\(o\.status\)\s+and\s+public\.myr_line_live$p$, '{myr_line_holds_stock}'),
   ('판매 가능 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량',  $p$myr_product_ebut_code\(p\)\s+is\s+null\s+then\s+greatest$p$,                   '{myr_product_left}'),

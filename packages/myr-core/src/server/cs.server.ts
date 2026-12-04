@@ -144,3 +144,20 @@ export async function answerSellerCs(sellerId: string, userId: string, code: str
 	const mailed = !!(await notifyCsReplied(r.conversation_id, { messageId: message.id, body: message.body }));
 	return { ok: true, message, mailed };
 }
+
+/** 운영 대행 답변(0140 · 운영 콘솔) — 고객에게는 크리에이터 이름으로(sender seller · actor_role admin) · 답변 대기일 때만(ANSWERED) ·
+ *  크리에이터 답변과 같은 고객 답변 메일. adminUserId = 세션 운영자(메시지 actor_user_id) */
+export async function answerAdminCs(adminUserId: string, code: string, body: string): Promise<CsAnswerResult> {
+	if (!CS_CODE_RE.test(code)) return { ok: false, code: 'NOT_FOUND' };
+	const { data, error } = await admin().rpc('myr_app_cs_reply', { p_code: code.trim().toLowerCase(), p_actor: 'admin', p_actor_id: null, p_client_token: null, p_actor_user_id: adminUserId, p_body: body });
+	if (error) {
+		console.error('[cs] admin answer failed:', error.message);
+		return { ok: false, code: 'DB_ERROR' };
+	}
+	const r = (data ?? {}) as Record<string, unknown>;
+	if (r.ok !== true) return { ok: false, code: isCsFailCode(r.code) ? r.code : 'DB_ERROR' };
+	const message = parseCsMessage(r.message);
+	if (!message || typeof r.conversation_id !== 'string') return { ok: false, code: 'DB_ERROR' };
+	const mailed = !!(await notifyCsReplied(r.conversation_id, { messageId: message.id, body: message.body }));
+	return { ok: true, message, mailed };
+}

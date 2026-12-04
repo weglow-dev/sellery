@@ -8,6 +8,7 @@
 	import Toast from '$lib/components/Toast.svelte';
 	import { products } from '$lib/mock/products.svelte';
 	import { orderCounts } from '$lib/order-counts.svelte';
+	import { csCounts } from '$lib/cs-counts.svelte';
 	import { creatorCounts } from '$lib/creator-counts.svelte';
 	import { talk } from '$lib/talk-counts.svelte';
 
@@ -17,6 +18,7 @@
 		products.real = data.productCounts;
 		talk.real = data.talkCounts;
 		orderCounts.real = data.orderCounts;
+		csCounts.real = data.csCounts;
 		creatorCounts.real = data.creatorCounts;
 	});
 	let main: HTMLElement | undefined = $state();
