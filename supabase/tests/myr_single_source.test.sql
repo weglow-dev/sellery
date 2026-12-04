@@ -517,11 +517,11 @@ insert into _rules (label, pat, allowed) values
   -- 0140 운영 콘솔 고객 문의
   ('48시간 넘은 미답변 문의(답변 대기 + 마지막 고객 메시지에서 답변 기한)', $p$last_message_at\s*\+\s*public\.myr_answer_window$p$,           '{myr_cs_overdue}'),
   ('교환 · 환불 요청 답변 기한 지남',                     $p$created_at\s*\+\s*public\.myr_answer_window\(\)\s*<=$p$,                   '{myr_claim_overdue}'),
-  ('반려된 교환 · 환불 요청',                              $p$\mr\.status\s*=\s*'rejected'$p$,                                                '{myr_claim_rejected}'),
+  ('반려된 교환 · 환불 요청(별칭 무관 · 상품 줄 p. 의 상품 반려는 다른 판정이라 뺀다)',                              $p$\m(?!p\.)\w+\.status\s*=\s*'rejected'$p$,                                                '{myr_claim_rejected}'),
   -- 0139 이벗 재고
-  ('재고를 잡고 있는 줄(살아 있는 주문 · 입금 대기 포함 + 남은 수량) — 직접 재고 판매 수량 · 이벗 재고 안 나간 수량이 같이', $p$myr_order_status_alive\(o\.status\)\s+and\s+public\.myr_line_live$p$, '{myr_line_holds_stock}'),
-  ('판매 가능 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량',  $p$myr_product_ebut_code\(p\)\s+is\s+null\s+then\s+greatest$p$,                   '{myr_product_left}'),
-  ('이벗 재고 표 읽기 · 쓰기',                                $p$from\s+public\.myr_ebut_stock(\s|$)$p$,                                        '{myr_ebut_stock_qty,myr_app_ebut_stock_save}'),
+  ('재고를 잡고 있는 줄(살아 있는 주문 · 입금 대기 포함 + 남은 수량) — 직접 재고 판매 수량 · 이벗 재고 안 나간 수량이 같이', $p$myr_order_status_alive\(\w+\.status\)\s+and\s+public\.myr_line_live$p$, '{myr_line_holds_stock}'),
+  ('판매 가능 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량',  $p$myr_product_ebut_code\(\w+\)\s+is\s+null\s+then\s+greatest$p$,                   '{myr_product_left}'),
+  ('이벗 재고 표 읽기 · 쓰기',                                $p$(from|into|update)\s+public\.myr_ebut_stock\M$p$,                                        '{myr_ebut_stock_qty,myr_app_ebut_stock_save,myr_ebut_stock_state}'),
   ('재고 출처(이벗에 없는 코드 · 아직 못 가져옴)',             $p$then\s+'missing'$p$,                                                             '{myr_ebut_stock_state}'),
   -- 0138 이벗 발주 · 송장 수집 실패
   ('발주할 줄(결제 완료 줄 + 배송 일을 할 줄)',         $p$myr_ship_status_awaiting_prepare\([^)]*\)\s+and\s+public\.myr_line_ship_work$p$,          '{myr_line_prepare_due}'),
@@ -529,7 +529,7 @@ insert into _rules (label, pat, allowed) values
   ('이벗 실패 이유(앞뒤 공백 · 300자)',               $p$left\(nullif\(btrim\(coalesce\(p_reason$p$,                                         '{myr_ebut_fail_reason}'),
   ('이벗 실패 시도 수(1~10 · 없으면 3)',              $p$least\(greatest\(coalesce\(p_tries$p$,                                               '{myr_ebut_fail_tries}'),
   ('송장 수집이 그 시각 뒤에 조회에 성공했나',         $p$ebut_checked_at\s*>$p$,                                                                '{myr_line_ebut_checked_since}'),
-  ('이벗 송장 수집 실패가 남은 줄(배송준비중 + 배송 일)', $p$myr_ship_status_preparing\(i\.ship_status\),\s*false\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_ebut_fail_line_open}'),
+  ('이벗 송장 수집 실패가 남은 줄(배송준비중 + 배송 일)', $p$myr_ship_status_preparing\(\w+\.ship_status\),\s*false\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_ebut_fail_line_open}'),
   -- 0137 운영 콘솔 크리에이터 정지 · 복구
   ('운영 사유 한도(있음 · 300자 — 다시 입력 요청 · 정지)', $p$char_length\((btrim\()?\w*note\)?\)\s*(>|<=)\s*300$p$,                       '{myr_admin_note_ok}'),
   ('정지 안내(가장 최근 정지 · 복구 기록이 정지일 때)', $p$action\s+in\s*\(\s*'stop'\s*,\s*'restore'\s*\)$p$,                                  '{myr_admin_creator_stop_info}'),
