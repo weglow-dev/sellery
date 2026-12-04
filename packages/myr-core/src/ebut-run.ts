@@ -29,8 +29,11 @@ export type EbutFailKind = 'prepare' | 'sync';
 /** 이벗이 일부 줄만 받지 않았을 때 */
 export type EbutPartial = { rejected: number };
 
+/** 오류 종류를 모를 때 — 일의 종류별(pickup = 교환 · 환불 회수 신청 · 0142) */
+const FAIL_OTHER: Record<EbutFailKind | 'pickup', string> = { prepare: '발주 처리 중 오류가 났어요', sync: '송장 수집 중 오류가 났어요', pickup: '회수 신청 중 오류가 났어요' };
+
 /** 실패 이유 한 줄 — 오류 종류만(이벗 응답 본문 · 받는 사람 정보는 넣지 않는다) */
-export function ebutFailReason(kind: EbutFailKind, e: unknown): string {
+export function ebutFailReason(kind: EbutFailKind | 'pickup', e: unknown): string {
 	if (e && typeof e === 'object' && 'rejected' in e && typeof (e as EbutPartial).rejected === 'number') return `이벗이 ${(e as EbutPartial).rejected}줄을 받지 않았어요(응답 success 아님)`;
 	const err = e instanceof Error ? e : null;
 	const name = err?.name ?? '';
@@ -41,7 +44,7 @@ export function ebutFailReason(kind: EbutFailKind, e: unknown): string {
 	const http = /HTTP (\d{3})/.exec(msg);
 	if (http) return `이벗 서버 오류(HTTP ${http[1]})`;
 	if (/^(ship_line|myr_app_)/.test(msg)) return '이벗 응답은 받았지만 DB 기록에 실패했어요';
-	return kind === 'prepare' ? '발주 처리 중 오류가 났어요' : '송장 수집 중 오류가 났어요';
+	return FAIL_OTHER[kind];
 }
 
 type Fail = { lines: string[]; reason: string };

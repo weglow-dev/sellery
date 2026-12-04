@@ -5,6 +5,7 @@
  *   - 매일 18시: 배송준비중 · 배송중 줄 → `orderstatus`(codeType 2) → orderStatus '0'|'1' 이고 송장(invcExprNo) 있는 마지막 행 → 배송중 ·
  *     택배사 배송완료(exprStatus '91') 또는 (이미 배송중이고 발송 10일 지남) → 배송완료 · 끝난 뒤 남은 배송준비중 줄은 지연 표시
  *   - 줄 번호(orderNo · orderCodeNo) = 주문 줄 id · 교환 재발송(ordGbn 2)은 7번에서
+ *   - 교환 · 환불 회수(0142): `exprtakeback`(원 송장 · invcExprMc '73') → rpickCode · 매일 10시 `exprtbstatus`(원 송장) → data[0].invcExprNo = 회수 운송장
  * 키가 하나라도 비면 꺼져 있다(`ebutReady`) — 크론은 아무것도 하지 않고 "꺼짐" 을 돌려준다.
  */
 
@@ -31,9 +32,11 @@ const REQUIRED: (keyof EbutConfig)[] = ['id', 'custCode', 'apiKey', 'ordShop', '
 /** 필수 키가 다 있나 — 하나라도 비면 연동 꺼짐 */
 export const ebutReady = (c: EbutConfig): boolean => REQUIRED.every((k) => typeof c[k] === 'string' && (c[k] as string).trim() !== '');
 export const ebutMissing = (c: EbutConfig): string[] => REQUIRED.filter((k) => !(typeof c[k] === 'string' && (c[k] as string).trim() !== ''));
-/** 재고 조회만 — 계정 키 셋(id · custCode · apiKey)이면 된다(보내는 사람 정보는 발주에만 필요 · 운영 콘솔은 이것만 넣는다) */
-const STOCK_REQUIRED: (keyof EbutConfig)[] = ['id', 'custCode', 'apiKey'];
-export const ebutStockReady = (c: EbutConfig): boolean => STOCK_REQUIRED.every((k) => typeof c[k] === 'string' && (c[k] as string).trim() !== '');
+/** 계정 키 셋(id · custCode · apiKey)만 있으면 되는 호출 — 재고 조회 · 회수 신청 · 회수 상태(보내는 사람 정보는 발주에만 필요 · 운영 콘솔은 이것만 넣는다) */
+const ACCOUNT_REQUIRED: (keyof EbutConfig)[] = ['id', 'custCode', 'apiKey'];
+export const ebutAccountReady = (c: EbutConfig): boolean => ACCOUNT_REQUIRED.every((k) => typeof c[k] === 'string' && (c[k] as string).trim() !== '');
+/** 재고 조회 — 계정 키 셋(ebutAccountReady) */
+export const ebutStockReady = ebutAccountReady;
 
 /* ---------------- 재고(stockstatus) ---------------- */
 
@@ -203,4 +206,36 @@ export function lineUpdatesFromStatus(data: unknown, lines: SyncLine[]): LineShi
 		out.push({ itemId: no, trackingNo: String(row.invcExprNo).replace(/[\s-]/g, ''), delivered: String(row.exprStatus ?? '') === '91' });
 	}
 	return out;
+}
+
+/* ---------------- 교환 · 환불 회수(exprtakeback · exprtbstatus · 0142) ---------------- */
+
+/** 바인허브 EbutOrderService requestPickupReturn · getPickupReturnStatus 의 invcExprMc 값 그대로 */
+export const EBUT_PICKUP_MC = '73';
+
+/** 0142 `myr_app_claim_pickup_begin` · `myr_app_claim_pickup_sync_candidates` 의 한 묶음 — 원 송장 하나에 요청 여럿(같은 박스) */
+export type PickupGroup = { trackingNo: string; codes: string[] };
+export function parsePickupGroups(v: unknown): PickupGroup[] {
+	if (!Array.isArray(v)) return [];
+	const out: PickupGroup[] = [];
+	for (const g of v as Record<string, unknown>[]) {
+		if (!g || typeof g.tracking_no !== 'string' || !g.tracking_no || !Array.isArray(g.codes)) continue;
+		const codes = (g.codes as unknown[]).filter((c): c is string => typeof c === 'string' && c !== '');
+		if (codes.length) out.push({ trackingNo: g.tracking_no, codes });
+	}
+	return out;
+}
+
+/** exprtakeback 응답 → 회수 접수 코드(rpickCode · 없으면 null — 바인허브 `$ebutResponse['rpickCode'] ?? null` 과 같다) */
+export function pickupCodeOf(res: unknown): string | null {
+	const v = res && typeof res === 'object' ? (res as Record<string, unknown>).rpickCode : null;
+	return typeof v === 'string' && v.trim() !== '' ? v : typeof v === 'number' ? String(v) : null;
+}
+
+/** exprtbstatus 의 data → 회수 운송장(data[0].invcExprNo · 없으면 null — 바인허브 AssignPickupReturnNumber 와 같다). 형식 정리 · 검사는 DB(myr_app_claim_pickup_tracking) */
+export function pickupTrackingOf(data: unknown): string | null {
+	if (!Array.isArray(data) || !data.length) return null;
+	const first = data[0];
+	const v = first && typeof first === 'object' ? (first as Record<string, unknown>).invcExprNo : null;
+	return typeof v === 'string' && v.trim() !== '' ? v : typeof v === 'number' ? String(v) : null;
 }

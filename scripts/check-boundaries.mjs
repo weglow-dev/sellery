@@ -301,6 +301,11 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0142 교환 · 환불 이벗 회수 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[sS]tarted_?[aA]t)\b\s*[!=]==?\s*(?:null|undefined)|!!\s*[\w.?]*\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[sS]tarted_?[aA]t)\b/,
+    why: "회수 상태(접수 · 실패 · 회수 운송장 · 신청 중)를 TS 에서 칸으로 판정 — 서버 값 pickup.state(myr_claim_pickup_state · myr_claim_pickup_startable · 0142)를 쓴다",
+  },
   // 0134 운영 콘솔 주문 쓰기 — pgTAP 표의 같은 판정과 짝
   {
     re: /\b\w*[dD](?:ate|elivered)\w*\s*(<|>|<=|>=)\s*[\w.]*[sS]hipped\w*|\b\w*[sS]hipped\w*\s*(<|>|<=|>=)\s*[\w.]*[dD](?:ate|elivered)\w*/,
