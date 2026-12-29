@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { OrderItem } from '../order-view';
 import {
 	canDecide,
+	claimOptionNextFromJson,
+	claimRefundFailReason,
+	DECIDE_MESSAGES,
 	claimableItems,
 	claimFromJson,
 	claimMessage,
@@ -125,7 +128,7 @@ describe('입력 — 요청 남기기', () => {
 });
 
 describe('입력 — 승인 · 반려 · 운영', () => {
-	it('승인은 처리 방법 필수 · 반려는 메시지만 · 메시지 1~1000자', () => {
+	it('승인은 처리 방법 필수 · 반려는 메시지만 · 메시지 300자까지(0143 myr_claim_message_max)', () => {
 		expect(parseClaimDecideBody({ decision: 'approve', resolution: 'partial', message: ' 확인했어요 ' })).toEqual({ decision: 'approve', resolution: 'partial', message: '확인했어요' });
 		expect(parseClaimDecideBody({ decision: 'reject', resolution: 'refund', message: '어려워요' })).toEqual({ decision: 'reject', resolution: null, message: '어려워요' });
 		expect(parseClaimDecideBody({ decision: 'approve', message: '확인' })).toBeNull();
@@ -133,15 +136,16 @@ describe('입력 — 승인 · 반려 · 운영', () => {
 		expect(parseClaimDecideBody({ decision: 'approve', resolution: 'refund', message: '   ' })).toEqual({ decision: 'approve', resolution: 'refund', message: '' });
 		expect(parseClaimDecideBody({ decision: 'approve', resolution: 'refund' })).toEqual({ decision: 'approve', resolution: 'refund', message: '' });
 		expect(parseClaimDecideBody({ decision: 'reject', message: '   ' })).toBeNull();
-		expect(parseClaimDecideBody({ decision: 'reject', message: '가'.repeat(1001) })).toBeNull();
-		expect([canDecide(null, '안내'), canDecide('refund', ' '), canDecide('refund', '안내'), canDecide('refund', '가'.repeat(1001))]).toEqual([false, true, true, false]);
+		expect(parseClaimDecideBody({ decision: 'reject', message: '가'.repeat(301) })).toBeNull();
+		expect(parseClaimDecideBody({ decision: 'reject', message: '가'.repeat(300) })?.message).toHaveLength(300);
+		expect([canDecide(null, '안내'), canDecide('refund', ' '), canDecide('refund', '안내'), canDecide('refund', '가'.repeat(301))]).toEqual([false, true, true, false]);
 	});
 	it('메시지는 여러 줄 글 — 줄바꿈 · 이모지 그대로 · 글자 수는 이모지 1자(DB char_length 와 같은 기준)', () => {
 		expect(parseClaimDecideBody({ decision: 'approve', resolution: 'refund', message: ' 확인했어요 \u{1F64F}\r\n회수 뒤 환불해드릴게요 ' })?.message).toBe('확인했어요 \u{1F64F}\n회수 뒤 환불해드릴게요');
-		// 이모지 1000개 = 1000자(JS length 로는 2000) — 통과 · 1001개는 거절
-		expect(parseClaimDecideBody({ decision: 'reject', message: '\u{1F64F}'.repeat(1000) })?.message).toHaveLength(2000);
-		expect(parseClaimDecideBody({ decision: 'reject', message: '\u{1F64F}'.repeat(1001) })).toBeNull();
-		expect([canDecide('refund', '\u{1F64F}'.repeat(1000)), canDecide('refund', '\u{1F64F}'.repeat(1001))]).toEqual([true, false]);
+		// 이모지 300개 = 300자(JS length 로는 600) — 통과 · 301개는 거절
+		expect(parseClaimDecideBody({ decision: 'reject', message: '\u{1F64F}'.repeat(300) })?.message).toHaveLength(600);
+		expect(parseClaimDecideBody({ decision: 'reject', message: '\u{1F64F}'.repeat(301) })).toBeNull();
+		expect([canDecide('refund', '\u{1F64F}'.repeat(300)), canDecide('refund', '\u{1F64F}'.repeat(301))]).toEqual([true, false]);
 	});
 	it('운영 — 요청번호 대문자 · 택배사 별칭 · 운송장 숫자만', () => {
 		expect(parseClaimOpsInput({ code: 'RQ2001', action: 'collected' })).toEqual({ ok: true, input: { code: 'rq2001', action: 'collected' } });
@@ -175,6 +179,34 @@ describe('파서', () => {
 		expect(claimFromJson(null)).toBeNull();
 		expect(claimsFromJson([json(), { id: 'x' }, json({ id: 'c2', code: 'rq2002' })]).map((c) => c.code)).toEqual(['rq2001', 'rq2002']);
 		expect(claimsFromJson('nope')).toEqual([]);
+	});
+	it('처리한 쪽 · 이벗 회수 · 환불 실패(0143) — 서버 값 그대로 · 옛 응답 · 모르는 값은 비운다', () => {
+		const c = claim({
+			decided_role: 'admin',
+			pickup: { state: 'tracking', code: 'TB1', at: '2026-12-01T01:00:00Z', failed_at: null, fail_reason: null, tracking_no: '5551', tracking_at: '2026-12-02T01:00:00Z' },
+			refund_fail: { failed: true, count: 3, at: '2026-12-03T01:00:00Z', reason: '토스 환불 실패 · 잔액 부족' }
+		});
+		expect([c.decidedRole, c.pickup.state, c.pickup.code, c.pickup.trackingNo, c.pickup.trackingAt]).toEqual(['admin', 'tracking', 'TB1', '5551', '2026-12-02T01:00:00Z']);
+		expect(c.refundFail).toEqual({ failed: true, count: 3, at: '2026-12-03T01:00:00Z', reason: '토스 환불 실패 · 잔액 부족' });
+		// 옛 응답(칸 없음) — 회수 상태 없음 · 실패 0번 · 처리한 쪽 모름(짐작해 채우지 않는다)
+		const old = claim();
+		expect([old.decidedRole, old.pickup.state, old.refundFail.failed, old.refundFail.count]).toEqual([null, null, false, 0]);
+		expect([claim({ decided_role: 'bot' }).decidedRole, claim({ pickup: { state: 'lost' } }).pickup.state, claim({ refund_fail: { failed: 'yes', count: 'x' } }).refundFail]).toEqual([
+			null,
+			null,
+			{ failed: false, count: 0, at: null, reason: null }
+		]);
+	});
+	it('처리 방법마다 승인 뒤 일(0143 option_next) — 서버 값 그대로 · 모르는 처리 방법 · 값은 버린다', () => {
+		expect(claimOptionNextFromJson({ partial: 'manual', refund: 'pickup', reship: 'reship', nope: 'refund', reship_collect: 'teleport' })).toEqual({ partial: 'manual', refund: 'pickup', reship: 'reship' });
+		expect([claimOptionNextFromJson(null), claimOptionNextFromJson([]), claimOptionNextFromJson('x')]).toEqual([{}, {}, {}]);
+	});
+	it('환불 실패 이유 한 줄 · 승인 메시지 거절 문구는 한도(300자)를 같이', () => {
+		expect(claimRefundFailReason('TOSS_ERROR', ' 잔액 부족 ')).toBe('토스 환불 실패 · 잔액 부족');
+		expect(claimRefundFailReason('TOSS_ERROR')).toBe('토스 환불 실패');
+		expect(claimRefundFailReason('RECORD_FAILED')).toContain('기록에 실패');
+		expect(claimRefundFailReason('NOT_REFUNDABLE')).toBe('환불할 수 없는 상태예요(NOT_REFUNDABLE)');
+		expect(DECIDE_MESSAGES.BAD_MESSAGE).toContain('300자');
 	});
 });
 

@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { cs } from '$lib/mock/cs.svelte';
+	import { claimBack, claimDetailView, claimFailText, claimModal, type Toast } from '$lib/claim-view';
 	import { app } from '$lib/state.svelte';
 	import { TEXTAREA } from '$lib/ui';
 	import ArmedButton from '$lib/components/ArmedButton.svelte';
@@ -14,37 +15,51 @@
 	import Timeline from '$lib/components/Timeline.svelte';
 
 	/** 교환 · 환불 요청 상세 — docs/myr-admin-screens.md §8-2 (시안 "MYR Admin PC" · "MYR Admin" CS 관리 · 2026-11-27).
-	 *  왼쪽 고객 요청 · 사진 · 크리에이터 메시지 · 주문 · 배송 · 타임라인 / 오른쪽 단계(운영 할 일까지) · 물류 대행사 처리(단계 · 회수 접수 · 운송장) · 안내 · 버튼.
-	 *  회수 운송장 나옴 → [택배 조회] [회수 완료] · 회수 신청 실패 → [회수 다시 신청] · 환불 실패 → [환불 다시] · 처리 대기 → [반려] [승인](운영 대행).
-	 *  모바일은 오른쪽 패널이 본문 위로. 칩 · 안내 · 버튼 · 모달 문구 · 결과 문구는 전부 서버(목) 값 */
+	 *  왼쪽 고객 요청 · 사진 · 처리 메시지 · 주문 · 배송 · 타임라인 / 오른쪽 단계(운영 할 일까지) · 물류 대행사 처리(단계 · 회수 접수 · 운송장) · 안내 · 버튼.
+	 *  회수 운송장 나옴(또는 직접 회수) → [택배 조회] [회수 완료] · 회수 신청 실패 → [회수 다시 신청] · 환불 실패 → [환불 다시] · 처리 대기 → [반려] [승인](운영 대행).
+	 *  실데이터(0143 myr_app_admin_claim) — 버튼이 보이는 조건은 서버 상태(phase) · 처리는 /api/cs/claims/[code]/* (크리에이터 승인 · 샵 크론과 같은 공용 함수). 모바일은 오른쪽 패널이 본문 위로 */
+	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
-	const v = $derived(cs.claim(id));
-	/** 뒤로가기 — 목록에서 온 곳(?from=inq · ?tab=)을 그대로 · 주소에 없으면 서버 값(요청이 속한 곳) */
-	const back = $derived.by(() => {
-		const tab = page.url.searchParams.get('tab');
-		if (!v) return { href: '/cs', label: '교환 · 환불 목록으로' };
-		if (!tab) return v.back;
-		return page.url.searchParams.get('from') === 'inq' ? { href: `/cs/inquiries?tab=${tab}`, label: '고객 문의 목록으로' } : { href: `/cs?tab=${tab}`, label: '교환 · 환불 목록으로' };
-	});
+	const v = $derived(data.detail ? claimDetailView(data.detail) : null);
+	const back = $derived(data.detail ? claimBack(data.detail.row.home_tab, page.url.searchParams.get('from'), page.url.searchParams.get('tab')) : { href: '/cs', label: '교환 · 환불 목록으로' });
 
 	let modal = $state<'approve' | 'reject' | null>(null);
-	const def = $derived(modal ? cs.claimModal(id, modal) : null);
+	const def = $derived(modal && data.detail ? claimModal(data.detail, modal) : null);
 	let pick = $state('');
 	let msg = $state('');
+	let busy = $state(false);
+	const pickDesc = $derived(def?.options?.items.find((o) => o.id === pick)?.desc ?? '');
 
 	function openModal(which: 'approve' | 'reject') {
-		const d = cs.claimModal(id, which);
-		pick = d?.options?.value ?? '';
+		if (!data.detail) return;
+		pick = claimModal(data.detail, which).options?.value ?? '';
 		msg = '';
 		modal = which;
 	}
-	const toast = (r: { ok: boolean; msg: string }) => app.showToast(r.msg, r.ok ? 'ok' : 'error');
-	/** 모달 [확인] — 서버가 거절하면 이유(string)를 돌려줘 모달 안에 보여 주고, 되면 토스트 + 닫기 */
-	function submit() {
+
+	type ApiOut = { ok?: boolean; code?: string; message?: string; toast?: Toast };
+	/** 처리 API — 거절이면 문구(string)를 돌려준다(모달은 모달 안에 · 버튼은 토스트) · 되면 토스트 + 화면 새로 읽기 */
+	async function call(action: 'decide' | 'collect' | 'pickup' | 'refund', body: Record<string, unknown> = {}): Promise<string | void> {
+		if (busy) return;
+		busy = true;
+		try {
+			const res = await fetch(`/api/cs/claims/${encodeURIComponent(id)}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+			const r = (await res?.json().catch(() => null)) as ApiOut | null;
+			if (!r?.ok) return r?.message ?? claimFailText(r?.code);
+			if (r.toast) app.showToast(r.toast.text, r.toast.tone);
+			await invalidateAll();
+		} finally {
+			busy = false;
+		}
+	}
+	async function button(action: 'collect' | 'pickup' | 'refund', body: Record<string, unknown> = {}) {
+		const err = await call(action, body);
+		if (err) app.showToast(err, 'error');
+	}
+	async function submit() {
 		if (!modal) return;
-		const r = modal === 'approve' ? cs.approve(id, pick, msg) : cs.reject(id, msg);
-		if (!r.ok) return r.msg;
-		app.showToast(r.msg);
+		const err = await call('decide', modal === 'approve' ? { decision: 'approve', resolution: pick, message: msg } : { decision: 'reject', resolution: null, message: msg });
+		if (err) return err;
 		modal = null;
 	}
 	const PILL = 'h-[42px] rounded-xl border px-[15px] text-[13.5px] font-semibold transition-colors';
@@ -60,14 +75,16 @@
 		<div class="mt-5 grid gap-5 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-8">
 			<div class="flex min-w-0 flex-col gap-3.5">
 				<DetailCard title="고객 요청" chips={[v.request.chip]}>
-					<p class="text-[15px] leading-[1.6] text-white/85">{v.request.text}</p>
+					<p class="text-[15px] leading-[1.6] whitespace-pre-line text-white/85">{v.request.text}</p>
 				</DetailCard>
 
 				{#if v.photos.length}
 					<DetailCard title={v.photosTitle}>
 						<div class="flex flex-wrap gap-2.5">
-							{#each v.photos as ph (ph.label)}
-								<div class="flex h-[104px] w-[104px] items-end rounded-xl p-2 text-[11.5px] font-semibold text-white/55" style:background={ph.bg} role="img" aria-label="고객 {ph.label}">{ph.label}</div>
+							{#each v.photos as url, i (url)}
+								<a href={url} target="_blank" rel="noopener noreferrer" class="block h-[104px] w-[104px] overflow-hidden rounded-xl bg-white/6">
+									<img src={url} alt="고객 사진 {i + 1}" class="h-full w-full object-cover" loading="lazy" />
+								</a>
 							{/each}
 						</div>
 					</DetailCard>
@@ -75,13 +92,15 @@
 
 				{#if v.message}
 					<DetailCard title={v.message.title}>
-						<p class="text-[15px] leading-[1.6] text-white/85">{v.message.text}</p>
+						<p class="text-[15px] leading-[1.6] whitespace-pre-line text-white/85">{v.message.text}</p>
 					</DetailCard>
 				{/if}
 
 				<DetailCard title="주문 · 배송">
 					{#each v.order as r (r.k)}
-						<InfoRow k={r.k}>{r.v}</InfoRow>
+						<InfoRow k={r.k}>
+							{#if r.href}<a href={r.href} class="truncate hover:underline">{r.v}</a>{:else}<span class="truncate">{r.v}</span>{/if}
+						</InfoRow>
 					{/each}
 				</DetailCard>
 
@@ -132,20 +151,26 @@
 					{/if}
 				{/each}
 
-				{#if v.action === 'pickup' && v.armed}
+				{#if v.action === 'collect' && v.armed}
 					<div class="flex gap-2">
-						<div class="min-w-0 flex-1"><Btn kind="ghost" full onclick={() => app.showToast(v.trackToast)}>택배 조회</Btn></div>
-						<div class="flex min-w-0 flex-[1.4]"><ArmedButton label={v.armed.label} sure={v.armed.sure} note={v.armed.note} onconfirm={() => toast(cs.confirmPickup(id))} /></div>
+						{#if v.track}
+							<div class="min-w-0 flex-1"><Btn kind="ghost" full onclick={() => window.open(v.track ?? '', '_blank', 'noopener')}>택배 조회</Btn></div>
+						{/if}
+						<div class="flex min-w-0 flex-[1.4]"><ArmedButton label={v.armed.label} sure={v.armed.sure} note={v.armed.note} disabled={busy} onconfirm={() => button('collect')} /></div>
 					</div>
 				{:else if v.action === 'retry'}
-					<Btn kind="primary" full onclick={() => toast(cs.retryPickup(id))}>회수 다시 신청</Btn>
+					<Btn kind="primary" full disabled={busy} onclick={() => button('pickup')}>회수 다시 신청</Btn>
 				{:else if v.action === 'refund' && v.armed}
-					<div class="flex"><ArmedButton label={v.armed.label} sure={v.armed.sure} note={v.armed.note} onconfirm={() => toast(cs.refundAgain(id))} /></div>
+					<div class="flex"><ArmedButton label={v.armed.label} sure={v.armed.sure} note={v.armed.note} disabled={busy} onconfirm={() => button('refund')} /></div>
 				{:else if v.action === 'decide'}
 					<div class="flex gap-2">
 						<button type="button" onclick={() => openModal('reject')} class="inline-flex h-11 min-w-0 flex-1 items-center justify-center rounded-xl border border-danger/28 bg-danger/10 px-4 text-[14px] font-bold whitespace-nowrap text-danger-fg transition hover:brightness-110">반려</button>
 						<div class="min-w-0 flex-1"><Btn kind="primary" full onclick={() => openModal('approve')}>승인</Btn></div>
 					</div>
+				{/if}
+				{#if v.noTrack}
+					<!-- 회수 운송장이 끝내 안 나올 때 — 운영이 실물을 확인하고 넘긴다(서버 collect_mode no_tracking) -->
+					<div class="flex"><ArmedButton label={v.noTrack.label} sure={v.noTrack.sure} note={v.noTrack.note} kind="danger" disabled={busy} onconfirm={() => button('collect', { noTracking: true })} /></div>
 				{/if}
 			</aside>
 		</div>
@@ -162,9 +187,10 @@
 		info={def.info}
 		ok={def.ok}
 		sure={def.sure}
-		sureInfo={modal === 'approve' ? def.sureInfo?.[pick] : def.sureInfo?._}
+		sureInfo={modal === 'approve' ? def.sureInfo[pick] : def.sureInfo._}
 		sureKind={modal === 'approve' ? 'primary' : 'danger'}
 		danger={modal === 'reject'}
+		disabled={modal === 'approve' ? !pick : !msg.trim()}
 		onok={submit}
 		onclose={() => (modal = null)}
 	>
@@ -177,13 +203,12 @@
 						<button type="button" aria-pressed={pick === it.id} onclick={() => (pick = it.id)} class={pillCls(pick === it.id)}>{it.title}</button>
 					{/each}
 				</div>
+				{#if pickDesc}<p class="text-[13px] leading-[1.45] font-semibold text-white/80">{pickDesc}</p>{/if}
 				<p class="text-[12.5px] leading-[1.45] text-white/55">{opts.hint}</p>
 			</div>
 		{/if}
-		{#if def.msg}
-			<Field label={def.msg.label} count="{msg.length}/{def.msg.max}">
-				<textarea bind:value={msg} rows="4" maxlength={def.msg.max} placeholder={def.msg.ph} class={TEXTAREA}></textarea>
-			</Field>
-		{/if}
+		<Field label={def.msg.label} count="{msg.length}/{def.msg.max}">
+			<textarea bind:value={msg} rows="4" maxlength={def.msg.max} placeholder={def.msg.ph} class={TEXTAREA}></textarea>
+		</Field>
 	</Modal>
 {/if}

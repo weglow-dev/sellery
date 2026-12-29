@@ -25,6 +25,6 @@ function deps(): PickupDeps {
 /** 5분 크론 — 승인된 요청의 회수 신청 */
 export const runClaimPickups = (): Promise<PickupRun> => runPickupRequests(deps());
 /** 운영 대행 승인 직후 · [회수 다시 신청] — 크론을 기다리지 않고 바로 */
-export const requestClaimPickup = (code: string): Promise<PickupNow> => requestPickupNow(deps(), code.trim().toLowerCase());
+export const requestClaimPickup = (code: string, adminId: string | null = null): Promise<PickupNow> => requestPickupNow(deps(), code.trim().toLowerCase(), adminId);
 /** 매일 오전 10시 — 회수 운송장 */
 export const runClaimPickupSync = (): Promise<PickupSyncRun> => runPickupSync(deps());

@@ -25,7 +25,7 @@
 | 2 | 문의(§7-1) | **콘솔(2026-12-04 · 0140)** — 목록 · 상세 · 대행 답변 | 크리에이터 미응답 대비 · **정지된 크리에이터의 문의 · 교환 · 환불은 운영이 답한다**(0137 정지 창 안내 — CS 단계에서 운영 답변 · 처리가 붙어야 실제로 된다) |
 | 2 | 파트너팀 톡(§7-2) | **콘솔(2026-12-01 · 0131)** — 스크립트 `myr-talk.mjs` 는 지웠다 | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
 | 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | **콘솔(2026-12-02 · 0135 읽기 · 0136 확인 완료 · 다시 입력 요청 · 0137 정지 · 복구)** — 스크립트 `myr-creators.mjs settle-*` · `suspend` · `reactivate` 와 크리에이터 콘솔 `/api/ops/settle` 은 지웠다 · 계정 연결은 아직 `account` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
-| 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` — **이벗 회수 신청 · 회수 운송장은 자동(2026-12-04 · 0142 · 7a)** · 화면(7b) · 교환 발주(7c) · 예외 환불(7d) | 회수 확인이 있어야 환불이 나간다 |
+| 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` — **이벗 회수 신청 · 회수 운송장은 자동(2026-12-04 · 0142 · 7a)** · **화면 · 회수 확인 · 환불 다시 · 운영 대행 승인(2026-12-29 · 0143 · 7b — `claims` · `collected` · `claim-refund` 를 대신)** · 교환 발주(7c) · 예외 환불(7d) | 회수 확인이 있어야 환불이 나간다 |
 | 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
 | 2 | 제조 원장(§10-1) | `myr-settle.mjs pending` · `mfg` · `mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held` | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
 | 2 | 지급(§11) | 자동 이체(0127 · 샵 크론) · `myr-settle.mjs retry` · `paid`(예외) · `unpaid` · `hold` · `release` | 평소 지급은 자동 이체라 운영 할 일이 없다 — 운영 조치 필요 · 결과 확인 필요 같은 예외만 토스 대시보드에서 확인하고 `retry`(다시 보내기) · `paid`(예외 기록)로 마무리 · 보류 · 해제 · 계좌 원문은 다루지 않는다(0127) |
@@ -194,18 +194,33 @@
 
 ## 6. 교환 · 환불(screens §8)
 
+- **콘솔(2026-12-29 · 0143 · 작업 순서 7b)** — 목록(`/cs` · 탭 교환 · 환불 · 회수 확인 필요 · 완료 · 전체 · 검색 · 요약) · 상세(`/cs/<요청>` · 단계 · 물류 대행사 처리 · 타임라인 · 운영 기록) · [승인] [반려](운영 대행) · [택배 조회] [회수 완료] · [회수 다시 신청] · [환불 다시] 실데이터.
+    - 지금 상태 `myr_admin_claim_phase`(waiting · pickup · pickup_failed · collect · refund · refund_failed · reship · progress · done · rejected) · 탭 `myr_admin_claim_tabs` · 속한 곳 `myr_admin_claim_home_tab` · 검색 `myr_admin_claim_hit` · 줄 `myr_admin_claim_row` · 목록 `myr_app_admin_claim_list` · 상세 `myr_app_admin_claim`(요청 · 메시지 한도 · 운영 기록) · CS 숫자 `myr_app_admin_cs_counts` 에 회수 확인 필요(그중 환불) · 회수 신청 실패 · 환불 실패.
+    - 회수 방법 `myr_claim_pickup_route`(ebut · manual — 회수가 끝난 뒤에도 남는다 · 응답 `pickup.route`) · 회수 상태 `pickup.state`(회수 단계에만) — 화면은 회수가 어디까지 왔는지를 칸(접수 시각 · 운송장)으로 다시 가르지 않는다(check-boundaries (h) 참/거짓 검사까지).
+    - 회수 확인 필요(탭 · 배지 · 홈 칩) `myr_claim_collect_ready`(회수 운송장이 나왔거나 직접 회수 주문).
+    - **운송장 없이 [회수 완료](2026-12-29 결정)** — 운송장이 나오면 [회수 완료]가 켜지는 건 그대로. 회수 신청이 계속 실패하거나 · 고객이 직접 택배로 보냈거나 · 운송장이 끝내 안 나올 때를 위해 회수 신청 실패 · 운송장 대기 상태에 **[운송장 없이 회수 완료]**(한 번 더 확인 · "물건을 받은 걸 확인했을 때만")를 둔다 — 교환(회수 후 재발송)이 빠져나갈 길이 없던 문제.
+        - 판정 `myr_claim_collect_mode`(ready · no_tracking · null) — 상세 응답 `collect_mode` 와 회수 완료 RPC 거절이 같은 함수. 회수 확인 필요 탭에는 넣지 않는다(운송장이 나온 것만).
+        - 이벗에 신청을 보내는 중(10분 잠금 `myr_claim_pickup_busy` — 0142 `myr_claim_pickup_startable` 도 이 함수를 쓴다)이면 `BUSY` · 확인(`p_no_tracking`) 없이는 지금처럼 `NO_TRACKING` · `PICKUP_FAILED`.
+        - 운영 기록 collected `{"no_tracking": true}` · 타임라인 "회수 완료(운영 확인 · 운송장 없이)".
+    - 승인 · 반려 본문은 내부 함수 `myr_claim_decide_apply` 하나 — 크리에이터 `myr_app_claim_decide` 와 운영 `myr_app_admin_claim_decide` 가 같이 부른다 · 처리한 쪽 칸 `decided_role`(seller · admin) · 크리에이터 콘솔 처리 내역에 "운영팀이 처리"(고객 샵에는 표시하지 않는다 — 고객 메일도 크리에이터 처리와 같다).
+    - 운영 대행 승인 뒤: 회수 없는 환불은 콘솔이 바로 환불 · 이벗 줄의 회수는 바로 이벗 회수 신청 · 이벗 아닌 줄은 운영이 직접 회수(크리에이터 승인은 그대로 샵 크론).
+    - 승인하면 일어나는 일 `myr_claim_approve_next`(refund · pickup · manual · reship) — 승인 응답 `next` · `refund_now` · `pickup_now` 와 승인 창 두 번째 확인 문구(상세 응답 `option_next`) · 승인 뒤 토스트가 같은 함수. 화면이 회수 필요 · 환불 여부를 조합해 다시 고르지 않는다.
+    - **환불 실패(2026-12-29 결정)** — 실패할 때마다 `refund_fail_count` +1 · 이유 · 시각(`myr_app_claim_refund_fail`) · 성공하면 0으로(`myr_app_claim_refunded`). 연속 3번(`myr_claim_refund_tries`) 실패면 환불 실패(`myr_claim_refund_failed`) — 샵 크론(`myr_app_claims_refund_due`)이 멈추고 운영 [환불 다시]만.
+    - 메시지 한도 300자(`myr_claim_message_max` · 2026-12-29 결정 · 크리에이터 · 운영 같이 · 화면 `CLAIM_MESSAGE_MAX` 는 입력 형식 거울 · 서버 거절 `BAD_MESSAGE` 의 `max`).
+    - 운영 처리 기록(`myr_admin_actions` claim): approve(처리 방법) · reject · collected · refund(금액) · refund_fail(이유) · pickup(접수 코드) · pickup_fail(이유 — 대행 승인 직후 · [회수 다시 신청]의 이벗 회수 결과 · `myr_app_claim_pickup_record` 가 `p_admin` 을 받는다) — 운영 콘솔에서 한 것만(크론 결과는 요청 칸에만 · 타임라인은 그 시각에 운영 기록이 있으면 "운영").
+    - 7c 로 남긴 것: 교환 발주(5번 · 재발송 단계는 "교환 발주 대기"로 보인다) · [송장 직접 입력](6번) — 그때까지 `myr-ops.mjs reship-claim` · 샵 `/api/ops/claims` 를 남긴다.
 - 목록: `myr_app_admin_claims(open_only)`(0078) · 단계는 `myr_refund_request_step`.
 - 회수 확인 `myr_app_admin_claim_collected` → 샵이 바로 환불 · 재발송 `myr_app_admin_claim_reship` + 고객 메일 · 환불 다시(크론 10분과 같은 것).
 - 운영 승인 · 반려(2026-11-13 결정 — 기한과 관계없이 언제든): 크리에이터용 `myr_app_claim_decide` 는 `p_user` 가 그 상품의 크리에이터여야 한다.
     - 새로 만들 것: `myr_app_admin_claim_decide(code, decision, resolution, message, actor)` — 판정은 같은 함수(`myr_refund_request_options` · `myr_claim_option_blocked` · `myr_claim_option_deduction` · `myr_claim_resolution_refunds` · `myr_claim_resolution_collects` · 0105)를 부르고, 권한 검사 · `decided_by`(운영 표시)만 다르게. 승인 · 반려 본문을 내부 함수 하나로 빼서 둘이 같이 부르게 하는 쪽이 좋다(같은 상태 전이를 두 번 쓰지 않는다).
     - 고객 메일은 크리에이터 처리와 같은 `notifyClaimDecided` · 바로 환불이면 샵 크론이 환불(아래).
-    - 요청 표에 "운영이 처리" 표시 칸(예: `decided_role`)이 필요한지 그때 — 크리에이터 콘솔 타임라인에 보인다.
-- 환불 실행은 샵 서버만(결제 키는 샵에만 · 2026-11-06 결정) — 운영 콘솔은 샵 운영 API 를 부르거나 토스 키를 둘지 그때(열린 결정 10).
+    - ~~요청 표에 "운영이 처리" 표시 칸이 필요한지~~ → 0143 `decided_role` · 크리에이터 콘솔 처리 내역에 보인다.
+- ~~환불 실행은 샵 서버만~~ → 운영 콘솔에도 `TOSS_SECRET_KEY`(2026-12-04 결정 · 열린 결정 10 · 0143 에서 붙임) — [회수 완료] · [환불 다시] · 대행 승인 바로 환불이 같은 `refundItems` 를 부른다.
 - 없어지는 것: `myr-ops.mjs` 의 `claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims`.
 - **만들어야 할 것 — 처리 방법 · 이벗 회수 · 교환 발주(2026-11-26 · UI 는 screens §8 에 먼저 반영 · myr.md E4)**. 처리 방법이 흐름을 정한다 — 회수가 필요하면 회수 → [회수 완료(운영 확인)] → 환불/교환 발송, 회수 없는 재발송은 승인과 동시에 교환 발송(운영 할 일 없음), 회수 없는 환불은 샵 크론이 바로 환불. 흐름은 바인허브와 같다(`weglow-biz/vyneherb` 확인 — 아래 "바인허브" 칸). 지금 MYR 은 회수 신청 · 교환 재발송을 운영이 손으로 한다.
     0. **운영 대행 승인(`myr_app_admin_claim_decide` · 위)과 선택지 응답** — 콘솔 승인 창은 크리에이터 콘솔과 같은 서버 선택지를 받는다: 요청 응답에 처리 방법마다 이름 · 설명 · 회수 필요(`myr_claim_resolution_collects`) · 환불 여부(`myr_claim_resolution_refunds`) · 돌려줄 금액(`refundQuote` · 차감 `myr_claim_option_deduction` · 막힘 `myr_claim_option_blocked`)을 싣는다. 콘솔은 판정을 다시 쓰지 않는다(목도 요청마다 이 값을 들고 있다 · check-boundaries (h)).
         - 승인 뒤 갈 곳도 같은 값으로: 회수 필요 → 1번(회수 신청) · 회수 없는 재발송 → 5번(승인 때 교환 주문 줄) · 회수 없는 환불 → 지금처럼 샵 크론 환불(`retryClaimRefunds`).
-        - **문구 맞추기**: `재발송 + 회수`(reship_collect) 설명이 크리에이터 콘솔에는 "새 제품 출고 · 잘못 간 제품은 기사 방문 회수"(동시)로 되어 있는데, 서버 단계(`myr_refund_request_step` — 회수 → 환불 → 재발송)는 회수 확인 뒤 재발송이다. 2026-11-26 흐름(회수 확인 뒤 출고 — 안 돌려받고 새 제품이 나가는 위험을 막는다)에 맞춰 크리에이터 콘솔 설명을 "잘못 간 제품을 회수해 확인한 뒤 새 제품 출고"로 바꾼다(콘솔 목은 이미 이 문구).
+        - **문구 맞추기**: `재발송 + 회수`(reship_collect) 설명이 크리에이터 콘솔에는 "새 제품 출고 · 잘못 간 제품은 기사 방문 회수"(동시)로 되어 있는데, 서버 단계(`myr_refund_request_step` — 회수 → 환불 → 재발송)는 회수 확인 뒤 재발송이다. 2026-11-26 흐름(회수 확인 뒤 출고 — 안 돌려받고 새 제품이 나가는 위험을 막는다)에 맞춰 크리에이터 콘솔 설명을 "잘못 간 제품을 회수해 확인한 뒤 새 제품 출고"로 바꾼다 — 0143 에서 바꿈(`resolutionOption`).
     1. **승인 때 이벗 회수 자동 신청** — 크리에이터 승인(`decideClaim`) · 운영 대행 승인(`myr_app_admin_claim_decide` · 위)에서 회수가 필요한 처리 방법(`myr_claim_resolution_collects`)이면 이벗 `exprtakeback`(원 송장 `invcExprNo` · `invcExprMc` 73) → 회수 접수 코드(`rpickCode`) 저장.
         - **진행(2026-12-04 · 0142 · 작업 순서 7a — 1 · 2 · 4 의 서버)**: 요청 칸 `pickup_*`(접수 · 접수 코드 · 실패 · 회수 운송장 · 신청 중 잠금) · 회수 상태 `myr_claim_pickup_state`(manual · due · requested · tracking · failed — 원 줄이 이벗 발송이 아니면 manual = 운영이 직접 회수) · 신청 시작 `myr_app_claim_pickup_begin`(같은 묶음 · 같은 원 송장은 한 번 · 10분 잠금 `myr_claim_pickup_startable`) · 결과 `myr_app_claim_pickup_record` · 회수 운송장 `myr_app_claim_pickup_sync_candidates` · `myr_app_claim_pickup_tracking` · 응답 `pickup`. 샵 크론 `/api/cron/ebut-pickup`(5분 · 크리에이터 승인 뒤 신청 · 실패는 다시 시도하지 않는다) · `/api/cron/ebut-pickup-sync`(매일 10시) · 흐름 `@sellery/myr-core` `ebut-pickup-run`(가짜 이벗 vitest). 운영 대행 승인 직후 · [회수 다시 신청]은 요청 코드로 바로 신청(`requestClaimPickup` — 접수 전(신청할 차례 · 실패)만 · 거부 `NOT_PENDING` · `BUSY`) — 부르는 화면은 7b.
         - 요청 표에 칸: 회수 상태(신청됨 · 운송장 나옴 · 실패) · 회수 접수 코드 · 회수 신청 시각 · 실패 이유 · 회수 택배사 · 회수 운송장 · 운송장 받은 시각.

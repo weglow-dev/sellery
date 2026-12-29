@@ -76,12 +76,13 @@ export function replyChips(resolution: Resolution | null): { name: string; text:
 	return chips;
 }
 
-/** 처리 내역 줄 — 실제 기록(claimTimeline) + 콘솔 표기(상대 시각 · 승인/반려한 사람은 메시지로 대신) */
+/** 처리 내역 줄 — 실제 기록(claimTimeline) + 콘솔 표기(상대 시각 · 승인/반려한 사람은 메시지로 대신).
+ *  운영이 대신 처리한 요청(서버 decidedRole admin · 0143)은 승인 · 반려 줄에 "운영팀이 처리"를 붙인다 — 크리에이터 콘솔에만(고객 샵은 같은 claimTimeline 을 그대로) */
 export function consoleTimeline(c: Claim, now?: Date): { title: string; when: string; done: boolean; last: boolean }[] {
 	const rows = claimTimeline(c);
 	return rows.map((r, i) => ({
 		title: r.title,
-		when: [r.at ? relativeTime(r.at, now) : r.done ? '' : '대기 중', r.detail].filter(Boolean).join(' · '),
+		when: [r.at ? relativeTime(r.at, now) : r.done ? '' : '대기 중', i === 1 && c.decidedAt && c.decidedRole === 'admin' ? '운영팀이 처리' : null, r.detail].filter(Boolean).join(' · '),
 		done: r.done,
 		last: i === rows.length - 1
 	}));

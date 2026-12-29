@@ -2,7 +2,6 @@
  *  기능 단계에서 이 파일은 RPC 호출로 바뀌고 판정은 DB 함수가 한다(0102 보류 이유 · 0104 세금계산서 · 0111 이체 상태 — docs/myr-admin-plan.md).
  *  화면(routes · components)은 여기서 받은 이름 · 칩 · 안내 · 버튼 목록 · 건수만 그린다 — 화면에서 상태를 다시 판정하지 않는다. */
 import { products } from './products.svelte';
-import { cs } from './cs.svelte';
 import { csCounts } from '../cs-counts.svelte';
 import { orderCounts } from '../order-counts.svelte';
 import { creatorCounts } from '../creator-counts.svelte';
@@ -590,11 +589,8 @@ class MockServer {
 			products: { n: products.counts.newReview + products.counts.revReview, hot: false },
 			creators: { n: creatorCounts.counts.settleWait + creatorCounts.counts.inviteAsk, hot: false },
 			orders: { n: orderCounts.counts.ebutFail, hot: orderCounts.counts.ebutFail > 0 },
-			// 고객 문의 · 승인 전 요청 · 기한 지남은 서버(0140) · 환불 실패 · 회수는 교환 · 환불 운영 단계 전까지 목
-			cs: {
-				n: csCounts.counts.inquiryWaiting + csCounts.counts.claimWaiting + cs.counts.refundRetry + cs.counts.pickupWay + cs.counts.pickupFail,
-				hot: csCounts.counts.late + cs.counts.refundRetry + cs.counts.pickupFail > 0
-			},
+			// CS 배지 — 서버 합계 · 빨강 그대로(0143 myr_app_admin_cs_counts todo · urgent — CS 하위 화면 배지와 같은 응답)
+			cs: { n: csCounts.counts.todo, hot: csCounts.counts.urgent },
 			talk: { n: talk.counts.waiting, hot: false },
 			settle: { n: settle.counts.noMfg, hot: false },
 			// 세금계산서는 지급 안 하위 화면(시안 2026-12-01) — 지급 배지에 확인 대기 · 기한 지남을 더한다
@@ -642,9 +638,9 @@ class MockServer {
 				chip('배송 완료 예외', orderCounts.counts.noDelivered, 'orange', '/orders?tab=all')
 			]),
 			row('cs', 'CS', 'm_claims', '/cs', [
-				chip('환불 실패', cs.counts.refundRetry, 'red', '/cs?tab=refunds'),
-				chip('회수 신청 실패', cs.counts.pickupFail, 'red', '/cs?tab=all'),
-				chip('회수 확인 필요', cs.counts.pickupWay, 'orange', '/cs?tab=collect')
+				chip('환불 실패', csCounts.counts.refundFailed, 'red', '/cs?tab=refunds'),
+				chip('회수 신청 실패', csCounts.counts.pickupFailed, 'red', '/cs?tab=all'),
+				chip('회수 확인 필요', csCounts.counts.claimCollect, 'orange', '/cs?tab=collect')
 			]),
 			row('talk', '파트너팀 톡', 'm_talk', '/talk', [chip('답할 차례', talk.counts.waiting, 'orange', '/talk?tab=wait')]),
 			row('creators', '크리에이터', 'm_creators', '/creators', [

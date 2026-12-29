@@ -154,6 +154,20 @@ describe('운영 대행 승인 직후 · [회수 다시 신청] — 바로 신�
 		const f = fake({ begin: { ok: true, groups: [G1] }, takeback: () => { throw new Error('ebut exprtakeback HTTP 502'); } });
 		expect(await requestPickupNow(f.deps, 'rq2001')).toEqual({ ok: true, requested: false, codes: ['rq2001', 'rq2002'], reason: '이벗 서버 오류(HTTP 502)' });
 	});
+	it('운영 콘솔이 부르면 결과 기록에 운영자(운영 처리 기록 · 0143) — 성공 · 실패 둘 다 · 크론과 운영자 없는 호출은 넘기지 않는다', async () => {
+		const ok = fake({ begin: { ok: true, groups: [G1] } });
+		await requestPickupNow(ok.deps, 'rq2001', 'admin-1');
+		expect(ok.records()).toEqual([{ p_codes: ['rq2001', 'rq2002'], p_ok: true, p_pickup_code: 'RP-111100001111', p_reason: null, p_admin: 'admin-1' }]);
+		const bad = fake({ begin: { ok: true, groups: [G1] }, takeback: () => { throw new Error('ebut exprtakeback HTTP 502'); } });
+		await requestPickupNow(bad.deps, 'rq2001', 'admin-1');
+		expect(bad.records()[0]).toMatchObject({ p_ok: false, p_admin: 'admin-1' });
+		const plain = fake({ begin: { ok: true, groups: [G1] } });
+		await requestPickupNow(plain.deps, 'rq2001');
+		expect(plain.records()[0]).not.toHaveProperty('p_admin');
+		const cron = fake({ groups: [G1] });
+		await runPickupRequests(cron.deps);
+		expect(cron.records()[0]).not.toHaveProperty('p_admin');
+	});
 });
 
 describe('매일 10시 — 회수 운송장', () => {

@@ -26,18 +26,20 @@ export type PickupDeps = {
 type GroupResult = { ok: boolean; reason?: string };
 
 /** 한 묶음 — 이벗에 한 번 신청하고 결과를 기록한다(실패 이유는 오류 종류만 · 응답 본문은 넣지 않는다) */
-async function requestGroup(deps: PickupDeps, g: PickupGroup): Promise<GroupResult> {
+/** adminId = 운영 콘솔 세션 운영자(대행 승인 직후 · [회수 다시 신청]) — 있으면 결과 기록 RPC 가 운영 처리 기록을 남긴다(0143) · 크론은 없음 */
+async function requestGroup(deps: PickupDeps, g: PickupGroup, adminId: string | null = null): Promise<GroupResult> {
+	const admin = adminId ? { p_admin: adminId } : {};
 	let res: Record<string, unknown>;
 	try {
 		res = await deps.takeback(g.trackingNo);
 	} catch (e) {
 		deps.log?.(`[ebut] pickup ${g.codes.join(',')} failed: ${e instanceof Error ? e.message : e}`);
 		const reason = ebutFailReason('pickup', e);
-		const { data, error } = await deps.rpc('myr_app_claim_pickup_record', { p_codes: g.codes, p_ok: false, p_pickup_code: null, p_reason: reason });
+		const { data, error } = await deps.rpc('myr_app_claim_pickup_record', { p_codes: g.codes, p_ok: false, p_pickup_code: null, p_reason: reason, ...admin });
 		if (error || !(data as { ok?: boolean })?.ok) deps.log?.(`[ebut] pickup fail record ${g.codes.join(',')} failed: ${error?.message ?? JSON.stringify(data)}`);
 		return { ok: false, reason };
 	}
-	const { data, error } = await deps.rpc('myr_app_claim_pickup_record', { p_codes: g.codes, p_ok: true, p_pickup_code: pickupCodeOf(res), p_reason: null });
+	const { data, error } = await deps.rpc('myr_app_claim_pickup_record', { p_codes: g.codes, p_ok: true, p_pickup_code: pickupCodeOf(res), p_reason: null, ...admin });
 	if (error || !(data as { ok?: boolean })?.ok) {
 		// 이벗은 받았는데 기록이 실패 — 10분 뒤 다시 잡혀 이벗이 "이미 접수"로 거절하면 회수 신청 실패로 보인다(운영이 이벗 관리자에서 확인)
 		deps.log?.(`[ebut] CRITICAL pickup accepted but record failed ${g.codes.join(',')} rpickCode=${pickupCodeOf(res) ?? '-'}: ${error?.message ?? JSON.stringify(data)}`);
@@ -66,8 +68,8 @@ export async function runPickupRequests(deps: PickupDeps, limit = 20): Promise<P
 
 export type PickupNow = { ok: true; requested: boolean; codes: string[]; reason?: string } | { ok: false; code: string };
 
-/** 운영 대행 승인 직후 · [회수 다시 신청] — 그 요청이 아직 접수 전(신청할 차례 · 실패)일 때만(거부 코드는 서버: NOT_FOUND · NOT_PENDING · BUSY) */
-export async function requestPickupNow(deps: PickupDeps, code: string): Promise<PickupNow> {
+/** 운영 대행 승인 직후 · [회수 다시 신청] — 그 요청이 아직 접수 전(신청할 차례 · 실패)일 때만(거부 코드는 서버: NOT_FOUND · NOT_PENDING · BUSY) · adminId = 세션 운영자(운영 처리 기록) */
+export async function requestPickupNow(deps: PickupDeps, code: string, adminId: string | null = null): Promise<PickupNow> {
 	if (!deps.ready) return { ok: false, code: 'EBUT_DISABLED' };
 	const { data, error } = await deps.rpc('myr_app_claim_pickup_begin', { p_code: code, p_limit: 1 });
 	if (error) return { ok: false, code: 'DB_ERROR' };
@@ -78,7 +80,7 @@ export async function requestPickupNow(deps: PickupDeps, code: string): Promise<
 	let reason: string | undefined;
 	let requested = groups.length > 0;
 	for (const g of groups) {
-		const out = await requestGroup(deps, g);
+		const out = await requestGroup(deps, g, adminId);
 		if (!out.ok) {
 			requested = false;
 			reason = out.reason;

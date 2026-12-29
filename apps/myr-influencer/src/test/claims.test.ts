@@ -97,6 +97,9 @@ describe('처리 내역', () => {
 			NOW
 		);
 		expect(rows[1].when).toBe('1시간 전 · 확인했어요');
+		// 운영이 대신 처리(0143 decided_role admin) — 승인 줄에만 "운영팀이 처리"
+		const proxy = consoleTimeline(claim({ status: 'rejected', step: null, message: '개봉 제품이라 어려워요', decided_at: '2026-11-06T11:00:00Z', decided_role: 'admin' }), NOW);
+		expect(proxy.map((r) => r.when)).toEqual(['2시간 전', '1시간 전 · 운영팀이 처리 · 개봉 제품이라 어려워요']);
 		expect(rows[3]).toEqual({ title: '환불 완료', when: '방금 · ₩26,000 (상품 ₩32,000 − 왕복 배송비 ₩6,000)', done: true, last: true });
 	});
 });

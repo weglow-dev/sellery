@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(344);
+select plan(353);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -518,11 +518,22 @@ insert into _rules (label, pat, allowed) values
   ('48시간 넘은 미답변 문의(답변 대기 + 마지막 고객 메시지에서 답변 기한)', $p$last_message_at\s*\+\s*public\.myr_answer_window$p$,           '{myr_cs_overdue}'),
   ('교환 · 환불 요청 답변 기한 지남',                     $p$created_at\s*\+\s*public\.myr_answer_window\(\)\s*<=$p$,                   '{myr_claim_overdue}'),
   ('반려된 교환 · 환불 요청(별칭 무관 · 상품 줄 p. 의 상품 반려는 다른 판정이라 뺀다)',                              $p$\m(?!p\.)\w+\.status\s*=\s*'rejected'$p$,                                                '{myr_claim_rejected}'),
+  -- 0143 운영 콘솔 교환 · 환불
+  ('운송장 없이 회수 완료할 수 있나(회수 신청 실패 · 운송장 대기)', $p$myr_claim_pickup_state\([^)]*\)\s+in\s*\(\s*'requested'$p$,           '{myr_claim_collect_mode}'),
+  ('환불 실패(연속 실패가 한도 이상)',                    $p$refund_fail_count\s*>=$p$,                                                        '{myr_claim_refund_failed}'),
+  ('회수 완료를 누를 수 있나(회수 운송장 · 직접 회수)',    $p$myr_claim_pickup_state\([^)]*\)\s+in\s*\(\s*'tracking'$p$,                         '{myr_claim_collect_ready}'),
+  ('회수 방법(이벗 회수 · 직접 회수)',                      $p$myr_line_ebut\([^)]*\)\s+then\s+'ebut'$p$,                                      '{myr_claim_pickup_route}'),
+  ('직접 회수를 이벗 여부로 다시 판정(회수 방법을 쓴다)',    $p$not\s+public\.myr_line_ebut\([^)]*\)\s+then\s+'manual'$p$,                       '{}'),
+  ('승인 뒤 일 — 이벗 줄이면 회수 신청 · 아니면 직접 회수',  $p$myr_line_ebut\([^)]*\)\s+then\s+'pickup'$p$,                                    '{myr_claim_approve_next}'),
+  -- 승인 응답은 승인 뒤 일(myr_claim_approve_next) 하나로 · [회수 완료] 응답의 refund_now 는 회수 뒤 단계가 맞다
+  ('승인 응답 바로 환불 · 바로 회수 신청(승인 뒤 일 비교)', $p$'(refund_now|pickup_now)'\s*,\s*public\.myr_(refund_request_step|claim_pickup_pending)\($p$, '{myr_app_admin_claim_collected}'),
+  ('완료된 교환 · 환불 요청(별칭 무관)',                   $p$\m\w+\.status\s*=\s*'done'$p$,                                                    '{myr_claim_done}'),
+  ('승인 · 반려 메시지 한도(글자 수 비교)',                $p$length\([^)]*(v_msg|message)[^)]*\)\)?\s*>\s*\d$p$,                               '{}'),
   -- 0142 교환 · 환불 이벗 회수
   ('회수 상태(접수 · 실패 · 회수 운송장 칸)',              $p$pickup_(at|failed_at|tracking_no)\s+is\s+(not\s+)?null$p$,                       '{myr_claim_pickup_state}'),
   ('아직 접수되지 않은 회수(신청할 차례 · 실패)',          $p$myr_claim_pickup_state\([^)]*\)\s+in\s*\(\s*'due'\s*,\s*'failed'$p$,          '{myr_claim_pickup_pending}'),
   ('회수 결과를 기록할 수 있나(신청을 시작했고 아직 접수 전)', $p$pickup_started_at\s+is\s+not\s+null$p$,                                         '{myr_claim_pickup_recordable}'),
-  ('회수 신청 잠금(10분 안에 시작한 신청)',               $p$pickup_started_at\s*<$p$,                                                         '{myr_claim_pickup_startable}'),
+  ('회수 신청 잠금(10분 안에 시작한 신청)',               $p$pickup_started_at\s*(<|>)$p$,                                                    '{myr_claim_pickup_busy}'),
   -- 0139 이벗 재고
   ('재고를 잡고 있는 줄(살아 있는 주문 · 입금 대기 포함 + 남은 수량) — 직접 재고 판매 수량 · 이벗 재고 안 나간 수량이 같이', $p$myr_order_status_alive\(\w+\.status\)\s+and\s+public\.myr_line_live$p$, '{myr_line_holds_stock}'),
   ('판매 가능 재고 — 이벗 코드가 있으면 이벗 재고 − 안 나간 수량',  $p$myr_product_ebut_code\(\w+\)\s+is\s+null\s+then\s+greatest$p$,                   '{myr_product_left}'),
