@@ -55,7 +55,23 @@ export type AdminClaimBrief = {
 export type AdminInquiryList = { tabs: Record<InquiryTab, number>; late: number; answer_hours: number; rows: (AdminInquiryRow | AdminClaimBrief)[] };
 export type AdminCsMessage = { id: string; sender: 'customer' | 'seller' | 'admin'; actor_role: 'customer' | 'seller' | 'admin'; body: string; created_at: string };
 export type AdminInquiryDetail = { row: AdminInquiryRow; can_answer: boolean; body_max: number; order_code: string | null; messages: AdminCsMessage[] };
-export type AdminCsCounts = { answerHours: number; inquiryWaiting: number; claimWaiting: number; late: number };
+/** 0140 · 0143 myr_app_admin_cs_counts — 고객 문의 · 승인 전 요청 · 기한 지남 + 교환 · 환불 운영 할 일(회수 확인 필요 · 그중 환불 · 그중 재발송 · 회수 신청 실패 · 환불 실패) */
+export type AdminCsCounts = {
+	answerHours: number;
+	inquiryWaiting: number;
+	claimWaiting: number;
+	late: number;
+	claimCollect: number;
+	claimCollectRefund: number;
+	claimCollectReship: number;
+	pickupFailed: number;
+	refundFailed: number;
+	/** 배지 — 교환 · 환불 할 일 · 고객 문의 할 일 · 둘의 합(메뉴) · 빨강(기한 지남 · 회수 신청 실패 · 환불 실패) — 서버가 더한다(0143) */
+	claimsTodo: number;
+	inquiriesTodo: number;
+	todo: number;
+	urgent: boolean;
+};
 
 /* ---------------- 글자 ---------------- */
 
@@ -118,7 +134,6 @@ export function inquiryListView(res: AdminInquiryList, tab: InquiryTab, q: strin
 					}
 				: {
 						id: r.code,
-						// 요청 상세는 교환 · 환불 운영 단계에서 실데이터가 된다
 						href: `/cs/${encodeURIComponent(r.code)}?from=inq&tab=${tab}`,
 						thumb: productOf(r.product),
 						chips: claimChips(r),
@@ -167,7 +182,21 @@ export function csCountsFromJson(v: unknown): AdminCsCounts | null {
 	if (!v || typeof v !== 'object') return null;
 	const o = v as Record<string, unknown>;
 	const n = (k: string) => (typeof o[k] === 'number' ? (o[k] as number) : 0);
-	return { answerHours: n('answer_hours'), inquiryWaiting: n('inquiry_waiting'), claimWaiting: n('claim_waiting'), late: n('late') };
+	return {
+		answerHours: n('answer_hours'),
+		inquiryWaiting: n('inquiry_waiting'),
+		claimWaiting: n('claim_waiting'),
+		late: n('late'),
+		claimCollect: n('claim_collect'),
+		claimCollectRefund: n('claim_collect_refund'),
+		claimCollectReship: n('claim_collect_reship'),
+		pickupFailed: n('pickup_failed'),
+		refundFailed: n('refund_failed'),
+		claimsTodo: n('claims_todo'),
+		inquiriesTodo: n('inquiries_todo'),
+		todo: n('todo'),
+		urgent: o.urgent === true
+	};
 }
 
 /** 대행 답변 거절 문구 — 서버 코드(0140) */

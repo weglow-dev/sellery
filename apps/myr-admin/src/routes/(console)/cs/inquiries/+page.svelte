@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { cs } from '$lib/mock/cs.svelte';
 	import { csCounts } from '$lib/cs-counts.svelte';
 	import { inquiryListView } from '$lib/inquiry-view';
 	import { setParams } from '$lib/url';
@@ -14,7 +13,7 @@
 	/** CS 관리 · 고객 문의 목록 — docs/myr-admin-screens.md §7-1. SubNav(교환 · 환불 | 고객 문의) → 요약 → 탭(시안 2026-11-27 — 문의 · 교환 · 환불(승인 전 요청) · 48시간 넘은 미답변 · 답변 완료(+ 반려 요청)) → 검색 → 줄 → 문의 상세(/cs/inquiries/[code]).
 	 *  실데이터(0140 myr_app_admin_inquiries) — 칩(지난 시간 · 기한 넘음) · 건수 · 기한 시간은 서버 값, 글자는 lib/inquiry-view.ts. 요청 줄은 교환 · 환불 상세로(교환 · 환불 운영 단계에서 실데이터) */
 	let { data } = $props();
-	const subs = $derived(cs.subs());
+	const subs = $derived(csCounts.subs);
 	const v = $derived(inquiryListView(data.list, data.tab, data.q));
 	// 목록을 열 때 읽은 숫자로 메뉴 · 하위 화면 배지를 맞춘다
 	$effect.pre(() => {

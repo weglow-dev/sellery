@@ -12,11 +12,11 @@ select function_privs_are('public', 'myr_app_seller_claim_of_user', '{uuid,text}
 select function_privs_are('public', 'myr_app_seller_claims_waiting_of_user', '{uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claims_waiting 불가');
 select function_privs_are('public', 'myr_app_claim_decide', '{text,uuid,text,text,text}'::text[], 'anon', '{}'::text[], 'anon 은 claim_decide 불가');
 select function_privs_are('public', 'myr_app_claim_decide', '{text,uuid,text,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_decide 불가');
-select function_privs_are('public', 'myr_app_claim_refunded', '{text,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_refunded 불가');
+select function_privs_are('public', 'myr_app_claim_refunded', '{text,integer,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_refunded 불가');
 select function_privs_are('public', 'myr_app_claims_refund_due', '{interval,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claims_refund_due 불가');
 select function_privs_are('public', 'myr_app_admin_claims', '{boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_claims 불가');
-select function_privs_are('public', 'myr_app_admin_claim_collected', '{text}'::text[], 'anon', '{}'::text[], 'anon 은 claim_collected 불가');
-select function_privs_are('public', 'myr_app_admin_claim_collected', '{text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_collected 불가');
+select function_privs_are('public', 'myr_app_admin_claim_collected', '{text,uuid,boolean}'::text[], 'anon', '{}'::text[], 'anon 은 claim_collected 불가');
+select function_privs_are('public', 'myr_app_admin_claim_collected', '{text,uuid,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_collected 불가');
 select function_privs_are('public', 'myr_app_admin_claim_reship', '{text,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_reship 불가');
 select function_privs_are('public', 'myr_app_claim_open', '{uuid,uuid,text,text,jsonb}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 claim_open 가능');
 select function_privs_are('public', 'myr_app_claims_of_user', '{uuid,integer}'::text[], 'anon', '{}'::text[], 'anon 은 claims_of_user 불가');

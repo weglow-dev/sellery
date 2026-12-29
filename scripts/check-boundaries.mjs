@@ -301,10 +301,29 @@ const MYR_MIRROR_RULES = [
     re: /A-Za-z0-9_-\]\{1,40\}/,
     why: "이벗 상품코드 형식을 TS 에서 다시 씀 — 서버 거절 BAD_EBUT_CODE(myr_ebut_code_ok · 0130)를 쓴다",
   },
+  // 0143 운영 콘솔 교환 · 환불 — pgTAP 표의 같은 판정과 짝
+  {
+    re: /\b(?:claimCollect|pickupFailed|refundFailed|inquiryWaiting|claimWaiting|late)\b\s*\+\s*[\w.]*\b(?:claimCollect|pickupFailed|refundFailed|inquiryWaiting|claimWaiting|late)\b/,
+    why: "CS 배지 합계 · 빨강을 화면에서 더함 — 서버 값 claimsTodo · inquiriesTodo · todo · urgent(myr_app_admin_cs_counts · 0143)를 쓴다",
+  },
+  {
+    re: /\w*[cC]ollect\w*\s*-\s*[\w.]*[cC]ollect_?[rR](?:efund|eship)\b|[cC]ollect_?[rR](?:efund|eship)\b\s*-/,
+    why: "회수 확인 필요 중 재발송 · 환불을 뺄셈으로 만듦 — 서버 값 collect_reship · collect_refund(myr_app_admin_claim_list · myr_app_admin_cs_counts · 0143)를 쓴다",
+  },
+  {
+    re: /\brefund_?[fF]ail(?:_|\??\.)?[cC]ount\s*(>=|>|<|<=)|\brefundFail\??\.count\s*(>=|>|<|<=)/,
+    why: "환불 실패(연속 실패가 한도 이상)를 TS 에서 횟수로 판정 — 서버 값 refund_fail.failed · phase refund_failed(myr_claim_refund_failed · myr_claim_refund_tries · 0143)를 쓴다",
+  },
+  {
+    re: /['"]tracking['"][^\n]*(\|\||,)[^\n]*['"]manual['"]|['"]manual['"][^\n]*(\|\||,)[^\n]*['"]tracking['"]/,
+    why: "[회수 완료]를 누를 수 있나(회수 운송장 · 직접 회수)를 TS 에서 조합 — 서버 값 phase collect(myr_claim_collect_ready · myr_admin_claim_phase · 0143)를 쓴다",
+    allow: ["packages/myr-core/src/claim-rules.ts"], // ClaimPickupState · PICKUP_STATES — 서버가 보내는 값의 형식(타입 가드)
+  },
   // 0142 교환 · 환불 이벗 회수 — pgTAP 표의 같은 판정과 짝
   {
-    re: /\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[sS]tarted_?[aA]t)\b\s*[!=]==?\s*(?:null|undefined)|!!\s*[\w.?]*\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[sS]tarted_?[aA]t)\b/,
-    why: "회수 상태(접수 · 실패 · 회수 운송장 · 신청 중)를 TS 에서 칸으로 판정 — 서버 값 pickup.state(myr_claim_pickup_state · myr_claim_pickup_startable · 0142)를 쓴다",
+    // 2026-12-29 — 참/거짓 검사도(a ? b : c · && · || · if (…) · !) — `??`(없으면 대신 보여 주기) · 값을 그대로 넘기기는 표시라 괜찮다
+    re: /\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[tT]racking_?[aA]t|[sS]tarted_?[aA]t)\b\s*(?:[!=]==?\s*(?:null|undefined)|\?(?![?.])|&&|\|\|)|(?:!|&&|\|\||\bif\s*\()\s*[\w.?]*\bpickup(?:_|\??\.)?(?:[aA]t|[fF]ailed_?[aA]t|[tT]racking_?[nN]o|[tT]racking_?[aA]t|[sS]tarted_?[aA]t)\b/,
+    why: "회수 상태(접수 · 실패 · 회수 운송장 · 신청 중)를 TS 에서 칸으로 판정 — 서버 값 pickup.state · pickup.route(myr_claim_pickup_state · myr_claim_pickup_route · myr_claim_pickup_startable · 0142 · 0143)를 쓴다",
   },
   // 0134 운영 콘솔 주문 쓰기 — pgTAP 표의 같은 판정과 짝
   {

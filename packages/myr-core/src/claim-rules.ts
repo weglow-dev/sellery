@@ -19,7 +19,8 @@ export type ClaimReason = (typeof CLAIM_REASONS)[number];
 export type ClaimStatus = 'pending' | 'progress' | 'done' | 'rejected';
 export type ClaimStep = 'decide' | 'collect' | 'refund' | 'reship';
 export type Resolution = 'refund' | 'partial' | 'reship' | 'reship_collect';
-export const CLAIM_MESSAGE_MAX = 1000;
+/** 승인 · 반려 메시지 한도(입력 형식 — 서버 myr_claim_message_max · 0143 시안 300자 · 거절 BAD_MESSAGE 의 max) */
+export const CLAIM_MESSAGE_MAX = 300;
 export const CLAIM_CODE_RE = /^rq\d{1,12}$/;
 
 export const isClaimKind = (v: unknown): v is ClaimKind => typeof v === 'string' && (CLAIM_KINDS as readonly string[]).includes(v);
@@ -113,7 +114,7 @@ export function resolutionOption(r: Resolution, c: Pick<Claim, 'kind' | 'optionC
 		case 'reship':
 			return { id: r, title: c.kind === 'refund' ? '교환으로 전환' : '새 제품 재발송', desc: '회수 없이 바로 출고 · 배송비 MYR 부담' };
 		case 'reship_collect':
-			return { id: r, title: c.kind === 'refund' ? '교환으로 전환' : '재발송 + 회수', desc: '새 제품 출고 · 잘못 간 제품은 기사 방문 회수' };
+			return { id: r, title: c.kind === 'refund' ? '교환으로 전환' : '재발송 + 회수', desc: '잘못 간 제품을 회수해 확인한 뒤 새 제품 출고' };
 	}
 }
 export const RESOLUTION_NAMES: Record<Resolution, string> = {
@@ -154,7 +155,7 @@ export function parseClaimOpenBody(v: unknown): ClaimOpenBody | null {
 }
 
 export type ClaimDecideBody = { decision: 'approve'; resolution: Resolution; message: string } | { decision: 'reject'; resolution: null; message: string };
-/** 콘솔 승인/반려 본문 — 승인은 처리 방법 필수 · 메시지 1~1000자(정리 뒤) */
+/** 콘솔 승인/반려 본문 — 승인은 처리 방법 필수 · 메시지 한도까지(정리 뒤 · 0143 300자 · 서버가 최종 판정) */
 export function parseClaimDecideBody(v: unknown): ClaimDecideBody | null {
 	const b = obj(v);
 	if (!b) return null;
@@ -189,8 +190,12 @@ export type Claim = {
 	resolution: Resolution | null;
 	message: string | null;
 	decidedAt: string | null;
+	/** 누가 승인 · 반려했나(0143 decided_role) — admin 이면 "운영팀이 처리" · 처리 전이거나 옛 응답이면 null */
+	decidedRole: ClaimDecidedRole | null;
 	needsCollect: boolean;
 	collectedAt: string | null;
+	/** 이벗 회수(0142) — 상태는 서버 값(myr_claim_pickup_state · 회수 단계가 아니면 null) */
+	pickup: ClaimPickup;
 	needsReship: boolean;
 	reshipCourier: string | null;
 	reshipTrackingNo: string | null;
@@ -200,6 +205,8 @@ export type Claim = {
 	/** 왕복 배송비(서버 myr_refund_request_fee_due) — 응답에 없으면 null(숫자를 짐작하지 않는다) */
 	returnFee: number | null;
 	refundAmount: number | null;
+	/** 환불 실패(0143) — failed = 연속 실패가 한도(3번) 이상(myr_claim_refund_failed) · 횟수 · 마지막 실패 시각 · 이유 */
+	refundFail: ClaimRefundFail;
 	/** 환불이 끝난 요청의 결제 기준 금액(환불액 + 차감 = 상품 + 함께 돌려준 처음 배송비) · 환불 전이면 null — 서버 값(0099) */
 	refundPaid: number | null;
 	/** 함께 돌려준 처음 배송비 · 환불 전이면 0 — 서버 값(0099 · 화면이 거꾸로 계산하지 않는다) */
@@ -235,6 +242,58 @@ export type Claim = {
 	product: { id: string; code: string; name: string; tile: string | null; icon: string; thumbUrl: string | null } | null;
 	seller: { id: string; name: string; handle: string } | null;
 };
+export type ClaimDecidedRole = 'seller' | 'admin';
+/** 그 처리 방법으로 승인하면 다음에 일어나는 일(0143 myr_claim_approve_next — 승인 응답 next · 운영 콘솔 승인 창 option_next 가 같은 함수):
+ *  refund 바로 환불 · pickup 이벗 회수 신청 · manual 이벗 발송이 아니라 운영이 직접 회수 · reship 교환 발송 */
+export type ClaimApproveNext = 'refund' | 'pickup' | 'manual' | 'reship';
+const APPROVE_NEXT: readonly ClaimApproveNext[] = ['refund', 'pickup', 'manual', 'reship'];
+export const claimApproveNextOf = (v: unknown): ClaimApproveNext | null => (APPROVE_NEXT.includes(v as ClaimApproveNext) ? (v as ClaimApproveNext) : null);
+/** 처리 방법마다 승인 뒤 일(서버 option_next) — 모르는 처리 방법 · 값은 버린다 */
+export function claimOptionNextFromJson(v: unknown): Partial<Record<Resolution, ClaimApproveNext>> {
+	const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+	return Object.fromEntries(Object.entries(o).flatMap(([k, x]) => (isResolution(k) && claimApproveNextOf(x) ? [[k, claimApproveNextOf(x)]] : []))) as Partial<Record<Resolution, ClaimApproveNext>>;
+}
+export type ClaimPickupState = 'manual' | 'due' | 'requested' | 'tracking' | 'failed';
+/** 회수 방법(0143 myr_claim_pickup_route) — ebut 이벗 회수 · manual 운영이 직접 회수 · 회수가 없으면 null. 회수 상태(state)와 달리 회수가 끝난 뒤에도 남는다 */
+export type ClaimPickupRoute = 'ebut' | 'manual';
+export type ClaimPickup = { state: ClaimPickupState | null; route: ClaimPickupRoute | null; code: string | null; at: string | null; failedAt: string | null; failReason: string | null; trackingNo: string | null; trackingAt: string | null };
+export type ClaimRefundFail = { failed: boolean; count: number; at: string | null; reason: string | null };
+const PICKUP_STATES: readonly ClaimPickupState[] = ['manual', 'due', 'requested', 'tracking', 'failed'];
+export function claimPickupFromJson(v: unknown): ClaimPickup {
+	const o = obj(v) ?? {};
+	return {
+		state: PICKUP_STATES.includes(o.state as ClaimPickupState) ? (o.state as ClaimPickupState) : null,
+		route: o.route === 'ebut' || o.route === 'manual' ? o.route : null,
+		code: sn(o.code),
+		at: sn(o.at),
+		failedAt: sn(o.failed_at),
+		failReason: sn(o.fail_reason),
+		trackingNo: sn(o.tracking_no),
+		trackingAt: sn(o.tracking_at)
+	};
+}
+export function claimRefundFailFromJson(v: unknown): ClaimRefundFail {
+	const o = obj(v) ?? {};
+	return { failed: o.failed === true, count: n(o.count), at: sn(o.at), reason: sn(o.reason) };
+}
+/** 환불 실패 이유 한 줄(요청 refund_fail_reason · 0143) — 오류 종류 + 토스가 준 안내 문구(개인정보 없음 · 서버가 300자로 자른다) */
+export function claimRefundFailReason(code: string, message?: string | null): string {
+	const m = (message ?? '').trim();
+	switch (code) {
+		case 'TOSS_ERROR':
+			return m ? `토스 환불 실패 · ${m}` : '토스 환불 실패';
+		case 'CANCEL_UNCERTAIN':
+			return '토스 응답이 확실하지 않아요(결과를 확인해 주세요)';
+		case 'RECORD_FAILED':
+			return '환불은 됐지만 기록에 실패했어요(다시 하면 기록만 다시 해요)';
+		case 'CONFIG_ERROR':
+			return '토스 키(TOSS_SECRET_KEY)가 없어요';
+		case 'DB_ERROR':
+			return '환불 처리 중 오류가 났어요';
+		default:
+			return `환불할 수 없는 상태예요(${code})`;
+	}
+}
 /** 같은 주문의 다른 줄 — 남은 수량 · 살아 있는 줄 · 열린 요청은 서버 값 그대로(0098 myr_line_left · myr_line_live · 0099 myr_claim_status_open) */
 export type ClaimOrderLine = {
 	id: string;
@@ -288,8 +347,10 @@ export function claimFromJson(v: unknown): Claim | null {
 		resolution: isResolution(o.resolution) ? o.resolution : null,
 		message: sn(o.message),
 		decidedAt: sn(o.decided_at),
+		decidedRole: o.decided_role === 'admin' || o.decided_role === 'seller' ? o.decided_role : null,
 		needsCollect: o.needs_collect === true,
 		collectedAt: sn(o.collected_at),
+		pickup: claimPickupFromJson(o.pickup),
 		needsReship: o.needs_reship === true,
 		reshipCourier: sn(o.reship_courier),
 		reshipTrackingNo: sn(o.reship_tracking_no),
@@ -298,6 +359,7 @@ export function claimFromJson(v: unknown): Claim | null {
 		deduction: n(o.deduction),
 		returnFee: typeof o.return_fee === 'number' && Number.isFinite(o.return_fee) ? o.return_fee : null,
 		refundAmount: typeof o.refund_amount === 'number' ? o.refund_amount : null,
+		refundFail: claimRefundFailFromJson(o.refund_fail),
 		refundPaid: typeof o.refund_paid === 'number' ? o.refund_paid : null,
 		shippingBack: n(o.shipping_back),
 		open: o.open === true,
@@ -460,7 +522,7 @@ export const DECIDE_MESSAGES: Record<string, string> = {
 	NOT_PENDING: '이미 처리된 요청이에요',
 	BAD_DECISION: '처리 방법을 골라주세요',
 	BAD_RESOLUTION: '이 요청에 쓸 수 없는 처리 방법이에요',
-	BAD_MESSAGE: '고객에게 보낼 메시지를 적어주세요 (1,000자까지)',
+	BAD_MESSAGE: `고객에게 보낼 메시지를 적어주세요 (${CLAIM_MESSAGE_MAX.toLocaleString('ko-KR')}자까지)`,
 	BAD_REQUEST: '처리 방법과 메시지를 확인해주세요',
 	DB_ERROR: '잠시 후 다시 시도해주세요'
 };

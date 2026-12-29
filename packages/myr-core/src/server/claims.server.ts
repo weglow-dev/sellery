@@ -5,17 +5,23 @@
  *   크리에이터:   listSellerClaimsOfUser(userId) · sellerClaimsWaitingOfUser(userId) · getSellerClaimOfUser(userId, code)(사진 서명 URL 포함)
  *                decideClaim(userId, code, body)             승인/반려 → 고객 메일(환불은 하지 않는다 — 샵 크론)
  *                claimQuotes(claim) · claimQuote(claim, deduction)   예상 환불 금액 — 실제 환불과 같은 refundQuote(마지막 줄이면 배송비 포함)
- *   운영 · 크론:  adminClaims(openOnly) · collectClaim(code)(회수 확인 → 환불 차례면 바로 환불 · actor admin) · reshipClaim(code, courier, tracking)(→ 고객 메일)
- *                retryClaimRefunds()                         환불 차례인 요청(1분 지남) — 샵 크론 reconcile. 승인 뒤 바로 환불(파손)도 여기서 나간다 — 결제 키는 샵에만(2026-11-06 대표 결정)
+ *   운영 콘솔:    decideClaimAsAdmin(adminId, code, body)     대행 승인/반려(0143 · 크리에이터와 같은 본문) → 고객 메일 → 회수 없는 환불이면 바로 환불 · 회수가 필요하면 바로 이벗 회수 신청
+ *                collectClaim(code, adminId)                 회수 완료(운영 확인 · 회수 운송장 또는 직접 회수) → 환불 차례면 바로 환불(actor admin)
+ *                retryClaimRefund(code, adminId)             [환불 다시] — 환불 실패(3번)여도 바로
+ *   운영 · 크론:  adminClaims(openOnly) · reshipClaim(code, courier, tracking)(→ 고객 메일 · 7c 전까지 운영 스크립트)
+ *                retryClaimRefunds()                         환불 차례인 요청(1분 지남 · 환불 실패 3번은 빼고) — 샵 크론 reconcile. 크리에이터 승인 뒤 바로 환불(파손)은 여기서 나간다
+ * 환불 실패(0143): refundItems 가 실패하면 myr_app_claim_refund_fail 로 한 번 센다 — 연속 3번이면 "환불 실패"(크론 제외 · 운영 [환불 다시]) · 성공하면 풀린다.
+ * 운영 콘솔(2026-12-04 결정 — 콘솔에도 TOSS_SECRET_KEY)은 refundItems 를 바로 부르고, 운영자(adminId)는 세션에서 — 운영 처리 기록(myr_admin_actions)에 남는다.
  * 환불은 `refundItems`(토스 부분 취소 · 줄 기록 · 환불 메일) 뒤 `myr_app_claim_refunded` 로 요청에 기록한다. 토스 키는 요청 코드(tag)로 멱등.
  * actor 와 그 id 는 세션에서만(원칙 6) — 이 모듈은 라우트가 넘긴 값을 그대로 쓴다.
  */
-import { CLAIM_CODE_RE, claimFormRulesFromJson, claimFromJson, claimsFromJson, EMPTY_CLAIM_FORM_RULES, type Claim, type ClaimDecideBody, type ClaimFormRules, type ClaimOpenBody, type ClaimQuotes } from '../claim-rules';
+import { CLAIM_CODE_RE, claimApproveNextOf, claimFormRulesFromJson, claimFromJson, claimRefundFailReason, claimsFromJson, EMPTY_CLAIM_FORM_RULES, type Claim, type ClaimApproveNext, type ClaimDecideBody, type ClaimFormRules, type ClaimOpenBody, type ClaimQuotes } from '../claim-rules';
 import type { RefundQuote } from '../refund-rules';
 import { admin } from './admin.server';
 import { notifyClaimDecided, notifyClaimOpened, notifyClaimReshipped } from './mail-events.server';
 import { refundItems, refundQuote, type RefundActor } from './refund.server';
 import { signRefundPhotos } from './refund-photos.server';
+import { requestClaimPickup, type PickupNow } from './ebut-pickup.server';
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const fail = (code: string, extra: Record<string, unknown> = {}) => ({ ok: false as const, code, ...extra });
@@ -82,7 +88,8 @@ export async function getSellerClaimOfUser(userId: string, code: string): Promis
 	return { claim, photoUrls: claim.photos.map((p) => signed.get(p)).filter((u): u is string => !!u) };
 }
 
-export type ClaimRefundOutcome = { tried: boolean; ok: boolean; code?: string; amount?: number };
+/** 환불 결과 — 실패면 code · reason(요청에 남긴 이유) · failed(연속 실패가 한도 이상 = 환불 실패 · 크론이 더 시도하지 않는다) */
+export type ClaimRefundOutcome = { tried: boolean; ok: boolean; code?: string; amount?: number; reason?: string; failed?: boolean };
 export type ClaimDecideResult = { ok: true; claim: Claim } | { ok: false; code: string };
 
 export async function decideClaim(userId: string, code: string, body: ClaimDecideBody): Promise<ClaimDecideResult> {
@@ -136,7 +143,13 @@ export async function claimQuotes(c: Claim): Promise<ClaimQuotes> {
 }
 
 /* ---------------- 환불 실행 — 요청에서 나가는 돈은 여기 한 곳 ---------------- */
-async function refundClaim(c: Pick<Claim, 'code' | 'reason' | 'qty' | 'note' | 'photos' | 'deduction' | 'order'>, actor: RefundActor, actorId: string | null): Promise<ClaimRefundOutcome> {
+/** adminId = 운영 콘솔에서 부를 때 세션 운영자(운영 처리 기록) · 크론이면 null */
+async function refundClaim(
+	c: Pick<Claim, 'code' | 'reason' | 'qty' | 'note' | 'photos' | 'deduction' | 'order'>,
+	actor: RefundActor,
+	actorId: string | null,
+	adminId: string | null = null
+): Promise<ClaimRefundOutcome> {
 	try {
 		const r = await refundItems({
 			actor,
@@ -148,20 +161,35 @@ async function refundClaim(c: Pick<Claim, 'code' | 'reason' | 'qty' | 'note' | '
 			tag: c.code
 		});
 		if (!r.ok) {
-			console.error(`[claims] refund ${c.code} failed:`, r.code, r.message ?? '');
-			return { tried: true, ok: false, code: r.code };
+			const message = (r as { message?: string }).message;
+			console.error(`[claims] refund ${c.code} failed:`, r.code, message ?? '');
+			return await recordRefundFail(c.code, r.code, message, adminId);
 		}
-		const { data, error } = await admin().rpc('myr_app_claim_refunded', { p_code: c.code, p_amount: r.refunded });
+		const { data, error } = await admin().rpc('myr_app_claim_refunded', { p_code: c.code, p_amount: r.refunded, p_admin: adminId });
 		if (error || obj(data)?.ok !== true) {
 			// 돈은 나갔는데 요청 기록이 실패 — 다음 재시도에서 refundItems 가 already(같은 키) → 기록만 다시
 			console.error(`[claims] refunded record ${c.code} failed:`, error?.message ?? JSON.stringify(data));
-			return { tried: true, ok: false, code: 'RECORD_FAILED' };
+			return await recordRefundFail(c.code, 'RECORD_FAILED', null, adminId);
 		}
 		return { tried: true, ok: true, amount: r.refunded };
 	} catch (e) {
 		console.error(`[claims] refund ${c.code} threw:`, e instanceof Error ? e.message : e);
-		return { tried: true, ok: false, code: 'DB_ERROR' };
+		return await recordRefundFail(c.code, 'DB_ERROR', null, adminId);
 	}
+}
+
+/** 환불 실패 한 번(0143 myr_app_claim_refund_fail) — 기록이 실패해도 결과는 실패로 돌려준다(다음 시도에 다시 센다) */
+async function recordRefundFail(code: string, failCode: string, message: string | null | undefined, adminId: string | null): Promise<ClaimRefundOutcome> {
+	const reason = claimRefundFailReason(failCode, message);
+	let failed = false;
+	try {
+		const { data, error } = await admin().rpc('myr_app_claim_refund_fail', { p_code: code, p_reason: reason, p_admin: adminId });
+		if (error || obj(data)?.ok !== true) console.error(`[claims] refund fail record ${code} failed:`, error?.message ?? JSON.stringify(data));
+		failed = obj(data)?.failed === true;
+	} catch (e) {
+		console.error(`[claims] refund fail record ${code} threw:`, e instanceof Error ? e.message : e);
+	}
+	return { tried: true, ok: false, code: failCode, reason, failed };
 }
 
 /* ---------------- 운영 · 크론 ---------------- */
@@ -173,9 +201,10 @@ export async function adminClaims(openOnly = true): Promise<Claim[]> {
 
 export type ClaimOpsResult = { ok: true; already: boolean; claim: Claim; refund?: ClaimRefundOutcome; mailed?: boolean } | { ok: false; code: string };
 
-/** 회수 확인 → 환불할 차례면 바로 환불(actor admin) */
-export async function collectClaim(code: string): Promise<ClaimOpsResult> {
-	const { data, error } = await admin().rpc('myr_app_admin_claim_collected', { p_code: code.trim().toLowerCase() });
+/** 회수 완료(운영 확인) → 환불할 차례면 바로 환불(actor admin). 회수 운송장 전 NO_TRACKING · 회수 신청 실패 PICKUP_FAILED(0143 · 버튼과 같은 서버 판정) */
+/** noTracking = [운송장 없이 회수 완료](회수 신청 실패 · 운송장 대기에서 운영이 실물을 확인하고 넘긴다는 확인 · 0143 p_no_tracking) */
+export async function collectClaim(code: string, adminId: string | null = null, noTracking = false): Promise<ClaimOpsResult> {
+	const { data, error } = await admin().rpc('myr_app_admin_claim_collected', { p_code: code.trim().toLowerCase(), p_admin: adminId, p_no_tracking: noTracking });
 	if (error) {
 		console.error('[claims] collected failed:', error.message);
 		return fail('DB_ERROR');
@@ -184,9 +213,36 @@ export async function collectClaim(code: string): Promise<ClaimOpsResult> {
 	const claim = claimFromJson(r?.request);
 	if (!r || r.ok !== true || !claim) return fail(typeof r?.code === 'string' ? r.code : 'DB_ERROR');
 	if (r.refund_now !== true) return { ok: true, already: r.already === true, claim };
-	const refund = await refundClaim(claim, 'admin', null);
-	const after = refund.ok ? ((await adminClaimByCode(claim.code)) ?? claim) : claim;
+	const refund = await refundClaim(claim, 'admin', null, adminId);
+	const after = (await adminClaimByCode(claim.code)) ?? claim;
 	return { ok: true, already: r.already === true, claim: after, refund };
+}
+
+export type ClaimAdminDecideResult =
+	| { ok: true; claim: Claim; next: ClaimApproveNext | null; refund?: ClaimRefundOutcome; pickup?: PickupNow }
+	| { ok: false; code: string; max?: number };
+
+/** 운영 대행 승인 · 반려(0143 myr_app_admin_claim_decide — 크리에이터 승인과 같은 본문 · 처리한 쪽 admin · 운영 기록).
+ *  고객 메일은 크리에이터 처리와 같다. 그 뒤 서버 값으로: 회수 없는 환불(refund_now)이면 바로 환불(2026-12-29 결정 — 실패하면 1번으로 세고 크론이 이어서) ·
+ *  이벗 줄의 회수(pickup_now)면 크론을 기다리지 않고 바로 이벗 회수 신청(0142 requestClaimPickup) · 이벗 아닌 줄은 next manual(운영이 직접 회수 — 이벗을 부르지 않는다).
+ *  next = 승인 뒤 일(0143 myr_claim_approve_next — 승인 창 option_next 와 같은 함수) · 결과 문구는 이 값으로 고른다 */
+export async function decideClaimAsAdmin(adminId: string, code: string, body: ClaimDecideBody): Promise<ClaimAdminDecideResult> {
+	const c = code.trim().toLowerCase();
+	if (!CLAIM_CODE_RE.test(c)) return fail('NOT_FOUND');
+	const { data, error } = await admin().rpc('myr_app_admin_claim_decide', { p_code: c, p_admin: adminId, p_decision: body.decision, p_resolution: body.resolution, p_message: body.message });
+	if (error) {
+		console.error('[claims] admin decide failed:', error.message);
+		return fail('DB_ERROR');
+	}
+	const r = obj(data);
+	const claim = claimFromJson(r?.request);
+	if (!r || r.ok !== true || !claim) return fail(typeof r?.code === 'string' ? r.code : 'DB_ERROR', typeof r?.max === 'number' ? { max: r.max } : {});
+	const quote = claim.needsRefund ? await claimQuote(claim, claim.deduction) : null;
+	await notifyClaimDecided(claim, quote);
+	const refund = r.refund_now === true ? await refundClaim(claim, 'admin', null, adminId) : undefined;
+	const pickup = r.pickup_now === true ? await requestClaimPickup(claim.code, adminId) : undefined;
+	const after = refund || pickup ? ((await adminClaimByCode(claim.code)) ?? claim) : claim;
+	return { ok: true, claim: after, next: claimApproveNextOf(r.next), ...(refund ? { refund } : {}), ...(pickup ? { pickup } : {}) };
 }
 
 /** 재발송 송장 → 고객 메일(새 기록일 때만) */
@@ -204,16 +260,16 @@ export async function reshipClaim(code: string, courier: string, trackingNo: str
 	return { ok: true, already, claim, mailed };
 }
 
-/** 환불만 다시(운영 명령 · 크론) — 환불할 차례인 요청만 */
-export async function retryClaimRefund(code: string): Promise<ClaimOpsResult> {
+/** 환불만 다시(운영 [환불 다시] · 크론) — 환불할 차례인 요청만(환불 실패 3번이어도 운영은 바로) · adminId = 운영 콘솔 세션 운영자 */
+export async function retryClaimRefund(code: string, adminId: string | null = null): Promise<ClaimOpsResult> {
 	const claim = await adminClaimByCode(code.trim().toLowerCase());
 	if (!claim) return fail('NOT_FOUND');
 	if (claim.step !== 'refund') return fail('NOT_READY');
-	const refund = await refundClaim(claim, 'admin', null);
-	return { ok: true, already: false, claim: (refund.ok ? await adminClaimByCode(claim.code) : null) ?? claim, refund };
+	const refund = await refundClaim(claim, 'admin', null, adminId);
+	return { ok: true, already: false, claim: (await adminClaimByCode(claim.code)) ?? claim, refund };
 }
 
-/** 크론 — 환불할 차례인 요청(오래된 순 · 20건). 콘솔 승인(파손 즉시 환불)은 여기서 처음 환불되고, 회수 확인 직후 실패한 환불은 다시.
+/** 크론 — 환불할 차례인 요청(오래된 순 · 20건 · 환불 실패 3번은 빼고 — 0143). 크리에이터 승인(파손 즉시 환불)은 여기서 처음 환불되고, 실패한 환불은 3번까지 다시.
  *  1분 = 운영 회수 확인(collectClaim)이 바로 부르는 환불과 겹치지 않을 여유(겹쳐도 토스 키 · claim_refunded 가 멱등) */
 export async function retryClaimRefunds(): Promise<{ found: number; refunded: number; failed: string[] }> {
 	const { data, error } = await admin().rpc('myr_app_claims_refund_due', { p_age: '1 minute', p_limit: 20 });
