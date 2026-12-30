@@ -21,7 +21,8 @@ import {
 	kindAllowed,
 	parseClaimDecideBody,
 	parseClaimOpenBody,
-	parseClaimOpsInput,
+	parseClaimReshipInput,
+	claimReshipFromJson,
 	reasonRule,
 	refundOnlyNote,
 	claimFormRulesFromJson,
@@ -147,13 +148,11 @@ describe('입력 — 승인 · 반려 · 운영', () => {
 		expect(parseClaimDecideBody({ decision: 'reject', message: '\u{1F64F}'.repeat(301) })).toBeNull();
 		expect([canDecide('refund', '\u{1F64F}'.repeat(300)), canDecide('refund', '\u{1F64F}'.repeat(301))]).toEqual([true, false]);
 	});
-	it('운영 — 요청번호 대문자 · 택배사 별칭 · 운송장 숫자만', () => {
-		expect(parseClaimOpsInput({ code: 'RQ2001', action: 'collected' })).toEqual({ ok: true, input: { code: 'rq2001', action: 'collected' } });
-		expect(parseClaimOpsInput({ code: 'rq2001', action: 'reship', courier: '한진', trackingNo: '4400-1111-2222' })).toEqual({ ok: true, input: { code: 'rq2001', action: 'reship', courier: '한진택배', trackingNo: '440011112222' } });
-		expect(parseClaimOpsInput({ code: 'cs1001', action: 'refund' })).toMatchObject({ ok: false, field: 'code' });
-		expect(parseClaimOpsInput({ code: 'rq1', action: 'delete' })).toMatchObject({ ok: false, field: 'action' });
-		expect(parseClaimOpsInput({ code: 'rq1', action: 'reship', courier: '택배', trackingNo: '123456789012' })).toMatchObject({ ok: false, field: 'courier' });
-		expect(parseClaimOpsInput({ code: 'rq1', action: 'reship', courier: 'cj', trackingNo: '12' })).toMatchObject({ ok: false, field: 'trackingNo' });
+	it('운영 [송장 직접 입력](0144) — 택배사 별칭 · 운송장 숫자만', () => {
+		expect(parseClaimReshipInput({ courier: '한진', trackingNo: '4400-1111-2222' })).toEqual({ ok: true, input: { courier: '한진택배', trackingNo: '440011112222' } });
+		expect(parseClaimReshipInput({ courier: '택배', trackingNo: '123456789012' })).toMatchObject({ ok: false, field: 'courier' });
+		expect(parseClaimReshipInput({ courier: 'cj', trackingNo: '12' })).toMatchObject({ ok: false, field: 'trackingNo' });
+		expect(parseClaimReshipInput(null)).toMatchObject({ ok: false, field: 'courier' });
 	});
 });
 
@@ -306,7 +305,10 @@ describe('단계 문구 · 처리 내역', () => {
 		expect(claimStepText(claim())).toBe('크리에이터가 확인하고 있어요');
 		expect(claimStepText(claim({ status: 'progress', step: 'collect' }))).toBe('회수를 기다리고 있어요 — 택배 기사가 방문해요');
 		expect(claimStepText(claim({ status: 'done', step: null, resolution: 'partial', refund_amount: 26000 }))).toBe('환불이 끝났어요 · ₩26,000');
-		expect(claimStepText(claim({ status: 'done', step: null, resolution: 'reship', reship_courier: '한진택배', reship_tracking_no: '4400' }))).toBe('새 제품을 보냈어요 · 한진택배 4400');
+		expect(claimStepText(claim({ status: 'done', step: null, resolution: 'reship', reship_courier: '한진택배', reship_tracking_no: '4400' }))).toBe('새 제품이 도착했어요 · 한진택배 4400');
+		// 0144: 재발송 단계 — 배송 중인지는 서버 교환 발송 상태
+		expect(claimStepText(claim({ status: 'progress', step: 'reship', resolution: 'reship', reship: { state: 'due' } }))).toBe('새 제품 발송을 준비하고 있어요');
+		expect(claimStepText(claim({ status: 'progress', step: 'reship', resolution: 'reship', reship_courier: '한진택배', reship_tracking_no: '4400', reship: { state: 'shipping' } }))).toBe('새 제품이 출발했어요 · 한진택배 4400');
 		expect(claimStepText(claim({ status: 'rejected', step: null }))).toBe('크리에이터가 요청을 반려했어요');
 	});
 	it('처리 대기 → 접수 + 확인(빈 점) · 반려 → 메시지', () => {
@@ -323,8 +325,17 @@ describe('단계 문구 · 처리 내역', () => {
 		const r = claim({ status: 'progress', step: 'collect', kind: 'exchange', reason: '오배송', resolution: 'reship_collect', decided_at: 'd', needs_collect: true, needs_reship: true, reship_courier: 'CJ대한통운', reship_tracking_no: '1234', reshipped_at: 's' });
 		expect(claimTimeline(r).slice(2)).toEqual([
 			{ title: '회수 완료', at: null, detail: null, done: false },
-			{ title: '새 제품 발송', at: 's', detail: 'CJ대한통운 1234', done: true }
+			{ title: '새 제품 발송', at: 's', detail: 'CJ대한통운 1234', done: true },
+			{ title: '배송 완료', at: null, detail: null, done: false }
 		]);
+		expect(claimTimeline(claim({ status: 'done', step: null, kind: 'exchange', reason: '오배송', resolution: 'reship_collect', decided_at: 'd', needs_collect: true, collected_at: 'c', needs_reship: true, reshipped_at: 's', reship: { delivered_at: 'v' } })).at(-1)).toEqual({ title: '배송 완료', at: 'v', detail: null, done: true });
+	});
+	it('교환 발송 파서(0144) — 모르는 상태 · 방법은 null', () => {
+		expect(claimReshipFromJson({ state: 'failed', route: 'ebut', ebut_at: 'e', failed_at: 'f', fail_reason: '이벗 서버 오류', delivered_at: null, next_run: 'n' })).toEqual({
+			state: 'failed', route: 'ebut', ebutAt: 'e', failedAt: 'f', failReason: '이벗 서버 오류', deliveredAt: null, nextRun: 'n'
+		});
+		expect(claimReshipFromJson({ state: 'teleport', route: 'drone' })).toMatchObject({ state: null, route: null });
+		expect(claimReshipFromJson(undefined).state).toBeNull();
 	});
 });
 

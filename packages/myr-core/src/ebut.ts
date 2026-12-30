@@ -4,7 +4,8 @@
  *   - 평일 11시: 오늘 11시(KST) 전에 결제된 주문의 결제완료 줄 → `ordercreatem` → 응답 result 에서 success 'true' 인 줄만 배송준비중 · 주문 단위로 3회까지 재시도
  *   - 매일 18시: 배송준비중 · 배송중 줄 → `orderstatus`(codeType 2) → orderStatus '0'|'1' 이고 송장(invcExprNo) 있는 마지막 행 → 배송중 ·
  *     택배사 배송완료(exprStatus '91') 또는 (이미 배송중이고 발송 10일 지남) → 배송완료 · 끝난 뒤 남은 배송준비중 줄은 지연 표시
- *   - 줄 번호(orderNo · orderCodeNo) = 주문 줄 id · 교환 재발송(ordGbn 2)은 7번에서
+ *   - 줄 번호(orderNo · orderCodeNo) = 주문 줄 id
+ *   - 교환 재발송(0144): 교환할 차례인 요청을 같은 11시 발주에 ordGbn '2' 로(결제 · 11시 마감과 관계없이 · 바인허브 origin_id 와 같음) · 줄 번호 = 요청 id · 18시 송장도 같은 조회
  *   - 교환 · 환불 회수(0142): `exprtakeback`(원 송장 · invcExprMc '73') → rpickCode · 매일 10시 `exprtbstatus`(원 송장) → data[0].invcExprNo = 회수 운송장
  * 키가 하나라도 비면 꺼져 있다(`ebutReady`) — 크론은 아무것도 하지 않고 "꺼짐" 을 돌려준다.
  */
@@ -70,7 +71,7 @@ export function kstDateTime(iso: string | null | undefined): string {
 
 /* ---------------- 발주(ordercreatem) ---------------- */
 
-/** 0077 `myr_app_admin_prepare_candidates` 의 한 줄 */
+/** 0077 `myr_app_admin_prepare_candidates` · 0144 `myr_app_claim_reship_begin`(교환 재발송) 의 한 줄 */
 export type PrepareLine = {
 	itemId: string;
 	orderId: string;
@@ -87,6 +88,8 @@ export type PrepareLine = {
 	address1: string;
 	address2: string;
 	memo: string;
+	/** 교환 재발송(0144 myr_app_claim_reship_begin) — itemId 는 요청 id · code 는 요청번호 · ordGbn '2' */
+	exchange?: { code: string };
 };
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -111,7 +114,8 @@ export function parsePrepareLines(v: unknown): PrepareLine[] {
 			postcode: s(sh.postcode),
 			address1: s(sh.address1),
 			address2: s(sh.address2),
-			memo: s(sh.memo)
+			memo: s(sh.memo),
+			...(typeof r.code === 'string' && r.code ? { exchange: { code: r.code } } : {})
 		});
 	}
 	return out;
@@ -131,7 +135,8 @@ export function buildOrderList(lines: PrepareLine[], c: EbutConfig): EbutOrderRo
 		id: c.id ?? '',
 		custCode: c.custCode ?? '',
 		ordShop: c.ordShop ?? '',
-		ordGbn: '1',
+		// 교환 재발송은 '2'(바인허브 `$item->origin_id ? '2' : '1'`)
+		ordGbn: l.exchange ? '2' : '1',
 		ordDate: kstDateTime(l.orderedAt),
 		payDate: kstDateTime(l.paidAt),
 		orderNo: l.itemId,
@@ -167,8 +172,9 @@ export function registeredItemIds(res: unknown): string[] {
 
 /* ---------------- 송장 수집(orderstatus) ---------------- */
 
-/** 0077 `myr_app_admin_ship_sync_candidates` 의 한 줄 */
-export type SyncLine = { itemId: string; orderId: string; shipStatus: string; trackingNo: string | null; shippedAt: string | null };
+/** 0077 `myr_app_admin_ship_sync_candidates` · 0144 `myr_app_claim_reship_sync_candidates` 의 한 줄 */
+/** code = 교환 재발송(0144 `myr_app_claim_reship_sync_candidates`)의 요청번호 — 그때 itemId 는 요청 id */
+export type SyncLine = { itemId: string; orderId: string; shipStatus: string; trackingNo: string | null; shippedAt: string | null; code?: string };
 export function parseSyncLines(v: unknown): SyncLine[] {
 	if (!Array.isArray(v)) return [];
 	return (v as Record<string, unknown>[])
@@ -178,7 +184,8 @@ export function parseSyncLines(v: unknown): SyncLine[] {
 			orderId: r.order_id as string,
 			shipStatus: s(r.ship_status),
 			trackingNo: typeof r.tracking_no === 'string' ? r.tracking_no : null,
-			shippedAt: typeof r.shipped_at === 'string' ? r.shipped_at : null
+			shippedAt: typeof r.shipped_at === 'string' ? r.shipped_at : null,
+			...(typeof r.code === 'string' && r.code ? { code: r.code } : {})
 		}));
 }
 

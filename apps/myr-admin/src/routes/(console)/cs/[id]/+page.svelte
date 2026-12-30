@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { COURIERS } from '@sellery/myr-core/ship-rules';
 	import { claimBack, claimDetailView, claimFailText, claimModal, type Toast } from '$lib/claim-view';
 	import { app } from '$lib/state.svelte';
-	import { TEXTAREA } from '$lib/ui';
+	import { INPUT, TEXTAREA } from '$lib/ui';
 	import ArmedButton from '$lib/components/ArmedButton.svelte';
 	import Btn from '$lib/components/Btn.svelte';
 	import DetailCard from '$lib/components/DetailCard.svelte';
@@ -16,7 +17,8 @@
 
 	/** 교환 · 환불 요청 상세 — docs/myr-admin-screens.md §8-2 (시안 "MYR Admin PC" · "MYR Admin" CS 관리 · 2026-11-27).
 	 *  왼쪽 고객 요청 · 사진 · 처리 메시지 · 주문 · 배송 · 타임라인 / 오른쪽 단계(운영 할 일까지) · 물류 대행사 처리(단계 · 회수 접수 · 운송장) · 안내 · 버튼.
-	 *  회수 운송장 나옴(또는 직접 회수) → [택배 조회] [회수 완료] · 회수 신청 실패 → [회수 다시 신청] · 환불 실패 → [환불 다시] · 처리 대기 → [반려] [승인](운영 대행).
+	 *  회수 운송장 나옴(또는 직접 회수) → [택배 조회] [회수 완료] · 회수 신청 실패 → [회수 다시 신청] · 환불 실패 → [환불 다시] · 처리 대기 → [반려] [승인](운영 대행) ·
+	 *  교환 이벗 발주 전(발주 예정 · 발주 실패) → [송장 직접 입력] · 직접 입력한 송장 → [송장 정정](0144 · 서버 reship_typable).
 	 *  실데이터(0143 myr_app_admin_claim) — 버튼이 보이는 조건은 서버 상태(phase) · 처리는 /api/cs/claims/[code]/* (크리에이터 승인 · 샵 크론과 같은 공용 함수). 모바일은 오른쪽 패널이 본문 위로 */
 	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
@@ -24,6 +26,16 @@
 	const back = $derived(data.detail ? claimBack(data.detail.row.home_tab, page.url.searchParams.get('from'), page.url.searchParams.get('tab')) : { href: '/cs', label: '교환 · 환불 목록으로' });
 
 	let modal = $state<'approve' | 'reject' | null>(null);
+	// [송장 직접 입력] 창 — 택배사 고르기 + 운송장(주문 송장 입력 창과 같은 모양)
+	let shipOpen = $state(false);
+	let carrier = $state<string>(COURIERS[0]);
+	let tracking = $state('');
+	function openShip() {
+		const b = v?.reship;
+		carrier = b?.courier && (COURIERS as readonly string[]).includes(b.courier) ? b.courier : COURIERS[0];
+		tracking = b?.trackingNo ?? '';
+		shipOpen = true;
+	}
 	const def = $derived(modal && data.detail ? claimModal(data.detail, modal) : null);
 	let pick = $state('');
 	let msg = $state('');
@@ -39,7 +51,7 @@
 
 	type ApiOut = { ok?: boolean; code?: string; message?: string; toast?: Toast };
 	/** 처리 API — 거절이면 문구(string)를 돌려준다(모달은 모달 안에 · 버튼은 토스트) · 되면 토스트 + 화면 새로 읽기 */
-	async function call(action: 'decide' | 'collect' | 'pickup' | 'refund', body: Record<string, unknown> = {}): Promise<string | void> {
+	async function call(action: 'decide' | 'collect' | 'pickup' | 'refund' | 'reship', body: Record<string, unknown> = {}): Promise<string | void> {
 		if (busy) return;
 		busy = true;
 		try {
@@ -55,6 +67,11 @@
 	async function button(action: 'collect' | 'pickup' | 'refund', body: Record<string, unknown> = {}) {
 		const err = await call(action, body);
 		if (err) app.showToast(err, 'error');
+	}
+	async function saveShip() {
+		const err = await call('reship', { courier: carrier, trackingNo: tracking });
+		if (err) return err;
+		shipOpen = false;
 	}
 	async function submit() {
 		if (!modal) return;
@@ -168,6 +185,10 @@
 						<div class="min-w-0 flex-1"><Btn kind="primary" full onclick={() => openModal('approve')}>승인</Btn></div>
 					</div>
 				{/if}
+				{#if v.reship}
+					<!-- 예외 — 이벗이 아닌 곳에서 보냈을 때만(회색) -->
+					<Btn kind="ghost" full disabled={busy} onclick={openShip}>{v.reship.label}</Btn>
+				{/if}
 				{#if v.noTrack}
 					<!-- 회수 운송장이 끝내 안 나올 때 — 운영이 실물을 확인하고 넘긴다(서버 collect_mode no_tracking) -->
 					<div class="flex"><ArmedButton label={v.noTrack.label} sure={v.noTrack.sure} note={v.noTrack.note} kind="danger" disabled={busy} onconfirm={() => button('collect', { noTracking: true })} /></div>
@@ -179,6 +200,22 @@
 		<p class="mt-6 rounded-3xl border border-white/8 bg-white/3 px-5 py-14 text-center text-[14.5px] text-white/55">{id} 요청이 없어요 — 목록에서 다시 골라 주세요</p>
 	{/if}
 </div>
+
+{#if shipOpen && v?.reship}
+	<Modal title={v.reship.label} desc={v.title} ok={v.reship.fix ? '정정' : '송장 저장'} info={v.reship.info} disabled={!tracking.trim()} onclose={() => (shipOpen = false)} onok={saveShip}>
+		<div class="flex flex-col gap-1.5">
+			<span class="text-[13px] font-semibold text-white/80">택배사</span>
+			<div class="flex flex-wrap gap-1.5" role="group" aria-label="택배사">
+				{#each COURIERS as c (c)}
+					<button type="button" aria-pressed={carrier === c} onclick={() => (carrier = c)} class={pillCls(carrier === c)}>{c}</button>
+				{/each}
+			</div>
+		</div>
+		<Field label="운송장">
+			<input bind:value={tracking} inputmode="numeric" class="{INPUT} tabular-nums" placeholder="숫자만 입력(- 는 있어도 돼요)" />
+		</Field>
+	</Modal>
+{/if}
 
 {#if modal && def}
 	<Modal

@@ -82,7 +82,7 @@ describe('상세 — 대화 · 문의 정보 · 대행 답변(서버 can_answer 
 
 describe('숫자 · 거절 문구', () => {
 	it('숫자', () => {
-		expect(csCountsFromJson({ answer_hours: 48, inquiry_waiting: 2, claim_waiting: 1, late: 3 })).toEqual({ answerHours: 48, inquiryWaiting: 2, claimWaiting: 1, late: 3, claimCollect: 0, claimCollectRefund: 0, claimCollectReship: 0, pickupFailed: 0, refundFailed: 0, claimsTodo: 0, inquiriesTodo: 0, todo: 0, urgent: false });
+		expect(csCountsFromJson({ answer_hours: 48, inquiry_waiting: 2, claim_waiting: 1, late: 3 })).toEqual({ answerHours: 48, inquiryWaiting: 2, claimWaiting: 1, late: 3, claimCollect: 0, claimCollectRefund: 0, claimCollectReship: 0, pickupFailed: 0, refundFailed: 0, reshipFailed: 0, claimsTodo: 0, inquiriesTodo: 0, todo: 0, urgent: false });
 		expect(csCountsFromJson(null)).toBeNull();
 	});
 	it('답변은 한 번 — ANSWERED(운영 · 크리에이터 콘솔 같은 뜻)', () => {

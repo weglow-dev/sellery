@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(353);
+select plan(362);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -382,7 +382,7 @@ insert into _rules (label, pat, allowed) values
   ('이번 주(월요일 · KST) — 콘솔 홈 이번 주 판매',  $p$date_trunc\('week'|interval\s*'6 days'$p$,                  '{myr_kst_week,myr_app_seller_sales}'),
   -- 0118 메일 · 발주 · 배송 완료
   ('출고 마감(그날 KST 오전 11시)',           $p$interval\s*'11 hours'$p$,                                         '{myr_prepare_cutoff}'),
-  ('자동 배송 완료(발송 10일 지남)',           $p$interval\s*'10 days'$p$,                                          '{myr_line_auto_delivered}'),
+  ('자동 배송 완료(발송 10일 지남 · 0144 주문 줄 · 교환 발송이 같이)', $p$interval\s*'10 days'$p$,                               '{myr_auto_deliver_wait}'),
   -- 0119 DB 판정 정리
   ('공구 기본가에 상품가 대체값 — 금지 · 결제 단가와 같은 myr_product_unit_price(p, 0)', $p$coalesce\(public\.myr_product_unit_price\($p$, '{}'),
   ('문의 주문 연결을 고객 행 id 로 직접 비교 — 금지 · myr_order_owned_by', $p$\mcustomer_id\s*=\s*p_customer_id$p$,       '{}'),
@@ -416,7 +416,7 @@ insert into _rules (label, pat, allowed) values
   -- 0122 토스 지급대행 판정
   ('토스로 지급 가능(카드 상태 인증 완료 · 한도 없음 · 법인)', $p$'partial'\s*,\s*'approved'$p$,                        '{myr_toss_ready}'),
   ('크리에이터 쪽 보류 이유(토스 본인인증 전)',   $p$then\s+'toss_auth'$p$,                                             '{myr_seller_hold_reasons}'),
-  ('영업일(주말 · 공휴일 표) — 동기화 · 개수는 표를 쓰는 쪽', $p$isodow|myr_holidays\M$p$,                            '{myr_is_business_day,myr_holidays_sync,myr_holiday_count}'),
+  ('영업일(주말 · 공휴일 표) — 동기화 · 개수는 표를 쓰는 쪽', $p$isodow|myr_holidays\M$p$,                            '{myr_is_business_day,myr_holidays_sync,myr_holiday_count,myr_prepare_next_run}'),  -- 0144 다음 발주 시각은 평일 크론(공휴일도 돈다)이라 영업일이 아니라 요일만
   -- 0124 토스 셀러 등록 연결
   ('토스에 할 최종 동작(수정인데 셀러 id 가 없으면 등록)', $p$then\s+'update'\s+else\s+'register'$p$,                   '{myr_app_seller_toss_begin}'),
   ('토스 셀러 다시 등록 막기(송금 중인 지급 건)', $p$exists\s*\(select[^;]*myr_payouts[^;]*myr_payout_sending$p$,       '{myr_seller_toss_sending}'),
@@ -518,6 +518,16 @@ insert into _rules (label, pat, allowed) values
   ('48시간 넘은 미답변 문의(답변 대기 + 마지막 고객 메시지에서 답변 기한)', $p$last_message_at\s*\+\s*public\.myr_answer_window$p$,           '{myr_cs_overdue}'),
   ('교환 · 환불 요청 답변 기한 지남',                     $p$created_at\s*\+\s*public\.myr_answer_window\(\)\s*<=$p$,                   '{myr_claim_overdue}'),
   ('반려된 교환 · 환불 요청(별칭 무관 · 상품 줄 p. 의 상품 반려는 다른 판정이라 뺀다)',                              $p$\m(?!p\.)\w+\.status\s*=\s*'rejected'$p$,                                                '{myr_claim_rejected}'),
+  -- 0144 교환 재발송
+  ('교환 발송 상태(이벗 발주 · 발주 실패 · 재발송 운송장 칸)', $p$reship_(ebut_at|failed_at|tracking_no)\s+is\s+(not\s+)?null$p$,        '{myr_claim_reship_state,myr_claim_reship_route,myr_claim_reship_unsent}'),
+  ('아직 이벗에 발주되지 않은 교환(발주 예정 · 발주 실패)', $p$myr_claim_reship_state\([^)]*\)\s+in\s*\(\s*'due'$p$,                 '{myr_claim_reship_pending}'),
+  ('이벗이 보내는 중인 교환(발주됨 · 배송 중)',            $p$myr_claim_reship_route\([^)]*\)\s*=\s*'ebut'\s+and$p$,               '{myr_claim_reship_ebut_open}'),
+  ('[송장 직접 입력]을 할 수 있나(발주 전 · 직접 입력 고치기)', $p$myr_claim_reship_pending\([^)]*\)\s+or$p$,                         '{myr_claim_reship_typable}'),
+  ('교환 발송 10일 지남(재발송 운송장 시각 비교)',          $p$reshipped_at\s*(<|>)$p$,                                               '{myr_claim_reship_auto_delivered}'),
+  ('아직 안 나간 교환 수량은 재고 계산에서만',              $p$myr_claim_reship_unsent\($p$,                                           '{myr_product_reship_qty}'),
+  ('교환 발주 실패 상태(운영 콘솔 상태 하나)',              $p$myr_claim_reship_state\([^)]*\)\s*=\s*'failed'$p$,                   '{myr_admin_claim_phase}'),
+  ('교환 발주 잠금(잠금 시간 안에 시작한 발주)',          $p$reship_started_at\s*(<|>)$p$,                                          '{myr_claim_reship_busy}'),
+  ('이벗 호출 잠금 시간(10분 — 회수 신청 · 교환 발주)',    $p$interval\s+'10 minutes'$p$,                                           '{myr_ebut_lock_wait}'),
   -- 0143 운영 콘솔 교환 · 환불
   ('운송장 없이 회수 완료할 수 있나(회수 신청 실패 · 운송장 대기)', $p$myr_claim_pickup_state\([^)]*\)\s+in\s*\(\s*'requested'$p$,           '{myr_claim_collect_mode}'),
   ('환불 실패(연속 실패가 한도 이상)',                    $p$refund_fail_count\s*>=$p$,                                                        '{myr_claim_refund_failed}'),

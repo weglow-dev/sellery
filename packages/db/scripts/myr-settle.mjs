@@ -40,7 +40,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { parseArgs } from "./lib/myr-ops-plan.mjs";
+import { parseArgs } from "./lib/myr-script-args.mjs";
 
 function loadEnv() {
   if (process.env.PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) return;

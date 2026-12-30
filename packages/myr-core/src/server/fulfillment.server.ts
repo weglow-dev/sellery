@@ -3,14 +3,15 @@
  *   runEbutPrepare()        평일 11시 크론 — 오늘 11시(KST) 전 결제 주문의 결제완료 줄(마감 시각은 서버 0118 myr_prepare_cutoff) → 이벗 등록 → 성공한 줄만 배송준비중 · 주문 단위 3회 재시도
  *   runEbutShipSync()       매일 18시 크론 — 이벗에 등록된 배송준비중 · 배송중 줄 → 송장 · 배송완료 · 새 송장이면 고객 배송 시작 메일 → 남은 배송준비중 지연 표시
  *   두 크론 모두 3번 다 실패한 주문은 실패 기록(0138)을 남긴다 → 운영 콘솔 "이벗 발주 실패"(홈 · 메뉴 배지 · 목록 · 상세)
- *   prepareManually(cutoff, dryRun)   이벗 연동 전 운영 수동 전환(운영 스크립트 `myr-ops.mjs prepare`) — 같은 대상 함수 · 이벗 등록 시각 없이
+ *   교환 재발송(0144)도 두 크론이 이어서 한다 — 11시 ordGbn 2 발주 · 18시 재발송 운송장 · 교환 상품 출발 메일 · 배송 완료(91 · 10일)면 교환 완료
+ *   (운영 수동 배송준비중 전환 prepareManually · 스크립트 `myr-ops.mjs prepare` 는 0144 에서 지웠다 — 이벗 발주 크론이 대신한다)
  * 이벗 키가 없으면 두 크론은 아무것도 하지 않고 { skipped: 'disabled' } — 판정 · 상태 전이는 전부 DB RPC(백엔드 원칙 1).
  */
-import { parsePrepareLines, type PrepareLine } from '../ebut';
+import { claimFromJson } from '../claim-rules';
 import { runPrepare, runShipSync, type EbutRunDeps, type PrepareRun, type ShipSyncRun } from '../ebut-run';
 import { admin } from './admin.server';
 import { ebutConfig, ebutOrderStatus, ebutRegisterOrders } from './ebut.server';
-import { notifyOrderShipped } from './mail-events.server';
+import { notifyClaimReshipped, notifyOrderShipped } from './mail-events.server';
 
 export type { PrepareRun, ShipSyncRun } from '../ebut-run';
 
@@ -24,37 +25,13 @@ function deps(): EbutRunDeps {
 		register: ebutRegisterOrders,
 		status: ebutOrderStatus,
 		notifyShipped: notifyOrderShipped,
+		notifyReshipped: async (request) => {
+			const claim = claimFromJson(request);
+			return claim ? notifyClaimReshipped(claim) : null;
+		},
 		log: (m) => console.error(m)
 	};
 }
 
 export const runEbutPrepare = (): Promise<PrepareRun> => runPrepare(deps());
 export const runEbutShipSync = (): Promise<ShipSyncRun> => runShipSync(deps());
-
-/** cutoff = 운영이 고른 시각(수동 발주) */
-async function prepareCandidates(cutoff: Date): Promise<PrepareLine[]> {
-	const { data, error } = await admin().rpc('myr_app_admin_prepare_candidates', { p_cutoff: cutoff.toISOString() });
-	if (error) throw new Error(`myr_app_admin_prepare_candidates failed: ${error.message}`);
-	return parsePrepareLines(data);
-}
-
-async function markPrepared(itemIds: string[], ebut: boolean): Promise<{ count: number; orders: string[] }> {
-	if (!itemIds.length) return { count: 0, orders: [] };
-	const { data, error } = await admin().rpc('myr_app_admin_mark_prepared', { p_item_ids: itemIds, p_ebut: ebut });
-	if (error) throw new Error(`myr_app_admin_mark_prepared failed: ${error.message}`);
-	const r = (data ?? {}) as { count?: number; orders?: string[] };
-	return { count: r.count ?? 0, orders: Array.isArray(r.orders) ? r.orders : [] };
-}
-
-export type ManualPrepare = { dryRun: boolean; lines: PrepareLine[]; count: number; orders: string[] };
-
-/** 이벗 연동 전 — 운영팀이 물류센터에 주문을 넘길 때 "지금 결제완료인 줄 → 배송준비중". dryRun 이면 대상만 돌려준다(CSV) */
-export async function prepareManually(cutoff: Date, dryRun: boolean): Promise<ManualPrepare> {
-	const lines = await prepareCandidates(cutoff);
-	if (dryRun) return { dryRun, lines, count: 0, orders: [...new Set(lines.map((l) => l.orderCode))] };
-	const r = await markPrepared(
-		lines.map((l) => l.itemId),
-		false
-	);
-	return { dryRun, lines, count: r.count, orders: r.orders };
-}

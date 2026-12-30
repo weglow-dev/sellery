@@ -1,7 +1,7 @@
 -- pgTAP — 0078 교환·환불 요청: 권한 · 요청 남기기(가드 · 사진 · 줄마다 하나) · 크리에이터 목록 · 승인/반려(처리 방법 · 할 일 · 차감) ·
 --         회수 확인 · 환불 기록 · 재발송 송장 · 완료 판정 · 환불 재시도 대상 · 고아 사진 (docs/myr.md §4.2.1 7번)
 begin;
-select plan(90);
+select plan(92);
 
 -- ---------- 권한 ----------
 select function_privs_are('public', 'myr_app_claim_open', '{uuid,uuid,text,text,jsonb}'::text[], 'anon', '{}'::text[], 'anon 은 claim_open 불가');
@@ -14,10 +14,10 @@ select function_privs_are('public', 'myr_app_claim_decide', '{text,uuid,text,tex
 select function_privs_are('public', 'myr_app_claim_decide', '{text,uuid,text,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_decide 불가');
 select function_privs_are('public', 'myr_app_claim_refunded', '{text,integer,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_refunded 불가');
 select function_privs_are('public', 'myr_app_claims_refund_due', '{interval,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claims_refund_due 불가');
-select function_privs_are('public', 'myr_app_admin_claims', '{boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 admin_claims 불가');
+select hasnt_function('public', 'myr_app_admin_claims', array['boolean'], '0144 운영 스크립트 목록 admin_claims 는 지웠다(운영 콘솔 목록이 대신)');
 select function_privs_are('public', 'myr_app_admin_claim_collected', '{text,uuid,boolean}'::text[], 'anon', '{}'::text[], 'anon 은 claim_collected 불가');
 select function_privs_are('public', 'myr_app_admin_claim_collected', '{text,uuid,boolean}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_collected 불가');
-select function_privs_are('public', 'myr_app_admin_claim_reship', '{text,text,text}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_reship 불가');
+select function_privs_are('public', 'myr_app_admin_claim_reship', '{text,text,text,uuid}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claim_reship 불가');
 select function_privs_are('public', 'myr_app_claim_open', '{uuid,uuid,text,text,jsonb}'::text[], 'service_role', '{EXECUTE}'::text[], 'service_role 은 claim_open 가능');
 select function_privs_are('public', 'myr_app_claims_of_user', '{uuid,integer}'::text[], 'anon', '{}'::text[], 'anon 은 claims_of_user 불가');
 select function_privs_are('public', 'myr_app_claims_of_user', '{uuid,integer}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 claims_of_user 불가');
@@ -151,16 +151,21 @@ select is(public.myr_app_admin_claim_reship((select code from rq where k = 'rc5'
 select is(public.myr_app_admin_claim_reship((select code from rq where k = 'rc4'), 'CJ대한통운', '123456789012') ->> 'code', 'NOT_READY', '재발송이 없는 요청 NOT_READY');
 select is((select jsonb_build_object('status', j #>> '{request,status}', 'tracking', j #>> '{request,reship_tracking_no}')
              from (select public.myr_app_admin_claim_reship((select code from rq where k = 'rc5'), '한진택배', '4400-1111-2222') as j) s),
-  '{"status": "done", "tracking": "440011112222"}'::jsonb, '재발송 송장 → 완료(하이픈 정리)');
+  '{"status": "progress", "tracking": "440011112222"}'::jsonb, '0144 재발송 송장 직접 입력 → 배송 중(완료는 배송 완료 때 · 하이픈 정리)');
 select is((public.myr_app_admin_claim_reship((select code from rq where k = 'rc5'), '한진택배', '440011112222') ->> 'already')::boolean, true, '같은 송장 다시 → already');
+
+-- 0144: 직접 입력한 송장은 발송 10일이면 18시 크론이 교환 완료(지금 + 11일로 부른다)
+select ok((public.myr_app_claim_reship_auto_deliver(now() + interval '11 days') ->> 'ok')::boolean, '0144 발송 10일 지난 교환 완료 처리');
+select is((select jsonb_build_object('status', status, 'delivered', reship_delivered_at is not null) from public.myr_refund_requests where code = (select code from rq where k = 'rc5')),
+  '{"status": "done", "delivered": true}'::jsonb, '0144 직접 입력 송장 발송 10일 → 배송 완료 · 교환 완료');
 
 -- ---------- 끝난 줄에는 새 요청 · 파손 환불은 바로 환불 ----------
 insert into rq select 'rc5b', public.myr_app_claim_open('00000000-0000-4000-8000-000000000fb1', '00000000-0000-4000-8000-000000000f83', 'refund', '파손 · 누액',
   jsonb_build_array(jsonb_build_object('item_id', '00000000-0000-4000-8000-000000000fc5', 'qty', 1, 'photos', jsonb_build_array((select c5 from ph))))) #>> '{requests,0,code}';
 select ok((select code from rq where k = 'rc5b') is not null, '완료된 요청이 있던 줄에도 새 요청');
 select is((public.myr_app_claim_decide((select code from rq where k = 'rc5b'), '00000000-0000-4000-8000-000000000f81', 'approve', 'refund', '바로 환불해드릴게요') ->> 'refund_now')::boolean, true, '파손 환불 승인 → 회수 없이 바로 환불');
-select is(public.myr_app_admin_claims(true) @> jsonb_build_array(jsonb_build_object('code', (select code from rq where k = 'rc5b'))), true, '운영 목록 — 진행 중 요청');
-select is(public.myr_app_admin_claims(true) @> jsonb_build_array(jsonb_build_object('code', (select code from rq where k = 'rc1'))), false, '운영 목록(열린 것만)에 완료 요청 없음');
+select ok(exists (select 1 from jsonb_array_elements(public.myr_app_admin_claim_list('refunds') -> 'rows') e where e ->> 'code' = (select code from rq where k = 'rc5b')), '운영 콘솔 환불 목록 — 진행 중 요청');
+select ok(not exists (select 1 from jsonb_array_elements(public.myr_app_admin_claim_list('refunds') -> 'rows') e where e ->> 'code' = (select code from rq where k = 'rc1')), '운영 콘솔 환불 목록에 완료 요청 없음');
 
 -- ---------- 한 번에 보낸 단순 변심 요청 — 왕복 배송비는 한 번만 ----------
 insert into public.myr_order_items (id, order_id, product_id, seller_id, product_name, option_name, qty, unit_price, ship_status)

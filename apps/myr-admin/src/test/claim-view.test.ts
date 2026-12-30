@@ -1,4 +1,4 @@
-// 운영 콘솔 교환 · 환불 화면 모양(0143) — apps/myr-admin/src/lib/claim-view.ts
+// 운영 콘솔 교환 · 환불 화면 모양(0143 · 0144 교환 재발송) — apps/myr-admin/src/lib/claim-view.ts
 import { describe, expect, it } from 'vitest';
 import { claimFromJson, type Claim } from '@sellery/myr-core/claim-rules';
 import {
@@ -12,7 +12,9 @@ import {
 	collectToast,
 	decideToast,
 	kindChip,
+	kstAt,
 	pickupToast,
+	reshipToast,
 	refundToast,
 	routeName,
 	stateChip,
@@ -25,11 +27,12 @@ const prod = { id: 'p1', name: '포도 젤리', tile: 'x', icon: 'grape', thumb_
 const seller = { id: 's1', name: '민지', handle: '@minji' };
 const NOPICK = { state: null, route: null, code: null, at: null, failed_at: null, tracking_no: null, tracking_at: null };
 const NOFAIL = { failed: false, count: 0, at: null, reason: null };
+const NORESHIP = { state: null, route: null, courier: null, tracking_no: null, next_run: null };
 const row = (x: Partial<AdminClaimRow> = {}): AdminClaimRow => ({
 	kind: 'claim', code: 'rq120', claim_kind: 'refund', status: 'progress', reason: '파손 · 누액', qty: 1, waiting: false, overdue: false, rejected: false,
 	due: null, buyer: '박*', order_code: 'myr2461', created_at: '2026-12-04T01:00:00Z', decided_at: '2026-12-04T03:00:00Z', product: prod, option: '30포', seller,
 	phase: 'pickup', home_tab: 'refunds', resolution: 'refund', needs_refund: true, needs_collect: true, needs_reship: false, decided_role: 'seller', done_at: null,
-	amount: 32000, refund_amount: null, courier: 'CJ대한통운', pickup: NOPICK, refund_fail: NOFAIL, ...x
+	amount: 32000, refund_amount: null, courier: 'CJ대한통운', pickup: NOPICK, refund_fail: NOFAIL, reship: NORESHIP, ...x
 });
 
 /** 서버 견적(refundQuote) 모양 — 금액 줄만 쓴다 */
@@ -48,7 +51,7 @@ const claimJson = (o: Record<string, unknown> = {}) => ({
 	...o
 });
 const detail = (r: Partial<AdminClaimRow>, c: Record<string, unknown> = {}, x: Partial<AdminClaimDetail> = {}): AdminClaimDetail => ({
-	row: row(r), claim: claimFromJson(claimJson(c)) as Claim, messageMax: 300, collectMode: null, optionNext: {}, log: [], photoUrls: [], quotes: { current: quote(32000), options: {} }, ...x
+	row: row(r), claim: claimFromJson(claimJson(c)) as Claim, messageMax: 300, collectMode: null, optionNext: {}, reshipTypable: false, log: [], photoUrls: [], quotes: { current: quote(32000), options: {} }, ...x
 });
 
 describe('처리 방법 이름 — 서버 값(환불이 나가나 · 회수가 필요한가)', () => {
@@ -215,6 +218,91 @@ describe('상세 — 단계 · 물류 칸 · 안내 · 버튼은 서버 phase ·
 	});
 });
 
+describe('교환 재발송(0144) — 서버 교환 발송 상태 · 방법 · 다음 발주 시각 그대로', () => {
+	// 12월 31일(목) 오전 11시 KST = 02:00Z
+	const NEXT = '2026-12-31T02:00:00Z';
+	const ex = { claim_kind: 'exchange' as const, resolution: 'reship' as const, needs_refund: false, needs_collect: false, needs_reship: true, home_tab: 'exchanges' as const };
+	const exClaim = { kind: 'exchange', resolution: 'reship', step: 'reship', needs_refund: false, needs_collect: false, needs_reship: true };
+	it('시각 글자 — 서버 시각의 시(오전 · 오후)', () => {
+		expect([kstAt(NEXT), kstAt('2026-12-31T09:00:00Z'), kstAt(null)]).toEqual(['12월 31일(목) 오전 11시', '12월 31일(목) 오후 6시', '—']);
+	});
+	it('목록 — 발주 예정 · 이벗 발주됨 · 배송 중 · 발주 실패(빨강 · 운영 할 일)', () => {
+		const one = (x: Partial<AdminClaimRow>) => claimListView({ tabs: { exchanges: 1, refunds: 0, collect: 0, done: 0, all: 1 }, collect: 0, collect_refund: 0, collect_reship: 0, rows: [row({ ...ex, ...x })] }, 'exchanges', '').rows[0];
+		const due = one({ phase: 'reship', reship: { ...NORESHIP, state: 'due', next_run: NEXT } });
+		expect([due.chips, due.sub.split(' · ').slice(3).join(' · '), due.rightSub]).toEqual([[{ label: '재발송', tone: 'plain' }, { label: '자동 발송', tone: 'mint' }], '12월 31일(목) 오전 11시 이벗 교환 발주', '12월 31일(목) 오전 11시 발주 예정']);
+		expect(one({ phase: 'reship', reship: { ...NORESHIP, state: 'registered', route: 'ebut' } }).rightSub).toBe('이벗 발주됨 · 재발송 운송장 대기');
+		const ship = one({ phase: 'reship', reship: { ...NORESHIP, state: 'shipping', route: 'ebut', courier: '한진택배', tracking_no: '4400' } });
+		expect([ship.sub.split(' · ').slice(3).join(' · '), ship.rightSub]).toEqual(['배송 중 · 한진택배 4400', '배송 중 · 한진택배']);
+		const failed = one({ phase: 'reship_failed', reship: { ...NORESHIP, state: 'failed', next_run: NEXT } });
+		expect([failed.chips[1], failed.rightSub, failed.rightSubTone]).toEqual([{ label: '교환 발주 실패', tone: 'red' }, '이벗 상품 확인', 'red']);
+	});
+	it('상세 · 발주 예정 — 물류 칸 "발송 예약" · 발주 단계 시각 = 서버 다음 발주 · [송장 직접 입력]은 서버가 허용할 때만', () => {
+		const d = (typable: boolean) =>
+			claimDetailView(detail({ ...ex, phase: 'reship', reship: { ...NORESHIP, state: 'due', next_run: NEXT } }, { ...exClaim, reship: { state: 'due', next_run: NEXT } }, { reshipTypable: typable }));
+		const v = d(true);
+		expect(v.logi?.chip).toEqual({ label: '발송 예약', tone: 'grey' });
+		expect(v.logi?.steps.map((s) => [s.label, s.state, s.at])).toEqual([
+			['교환 접수', 'done', expect.any(String)],
+			['교환 발주', 'now', '12월 31일(목) 오전 11시 예정'],
+			['재발송 운송장(오후 6시 자동)', 'todo', ''],
+			['배송 완료', 'todo', '']
+		]);
+		expect(v.logi?.rows).toEqual([
+			{ k: '교환 주문', v: '12월 31일(목) 오전 11시에 발주해요', tone: 'grey' },
+			{ k: '재발송 운송장', v: '오후 6시에 자동으로 받아와요', tone: 'grey' }
+		]);
+		expect(v.notes[0].text?.startsWith('이벗이 알아서 보내요')).toBe(true);
+		expect(v.reship).toMatchObject({ label: '송장 직접 입력', fix: false });
+		expect(d(false).reship).toBeNull();
+	});
+	it('상세 · 발주 실패 — 빨간 상자(이유 · 다시 발주 시각) · 발주 단계 실패 · 칩 빨강', () => {
+		const v = claimDetailView(
+			detail({ ...ex, phase: 'reship_failed', reship: { ...NORESHIP, state: 'failed', next_run: NEXT } }, { ...exClaim, reship: { state: 'failed', failed_at: '2026-12-30T02:01:00Z', fail_reason: '이벗 서버 오류(HTTP 500)' } }, { reshipTypable: true })
+		);
+		expect(v.stageChip).toEqual({ label: '교환 발주 실패', tone: 'red' });
+		expect(v.logi?.chip).toEqual({ label: '교환 발주 실패', tone: 'red' });
+		expect(v.logi?.steps[1]).toMatchObject({ label: '교환 발주 실패', state: 'fail' });
+		expect(v.notes[0].lines?.[0]).toContain('이벗 서버 오류(HTTP 500)');
+		expect(v.notes[0].lines?.[2]).toBe('해결하면 12월 31일(목) 오전 11시에 다시 발주돼요 · 이벗이 아닌 곳에서 보냈다면 송장을 직접 입력해 주세요');
+		expect(v.side.find((s) => s.k === '운영 할 일')).toMatchObject({ v: '이벗 상품 확인', tone: 'red' });
+		expect(v.timeline.at(-1)).toMatchObject({ text: '이벗 교환 발주 실패 · 이벗 서버 오류(HTTP 500)', who: '자동' });
+	});
+	it('상세 · 이벗 배송 중 → 완료 — 단계 시각은 기록 · 타임라인 자동 · 배송 완료', () => {
+		const rs = { state: 'shipping', route: 'ebut', ebut_at: '2026-12-31T02:00:00Z' };
+		const v = claimDetailView(
+			detail({ ...ex, phase: 'reship', reship: { ...NORESHIP, state: 'shipping', route: 'ebut', courier: '한진택배', tracking_no: '4400' } }, { ...exClaim, reship_courier: '한진택배', reship_tracking_no: '4400', reshipped_at: '2026-12-31T09:00:00Z', reship: rs })
+		);
+		expect(v.logi?.chip).toEqual({ label: '배송 중', tone: 'mint' });
+		expect(v.logi?.steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'now']);
+		expect(v.logi?.rows[0].v.startsWith('이벗 발주 ')).toBe(true);
+		expect(v.reship).toBeNull();
+		const done = claimDetailView(
+			detail({ ...ex, phase: 'done', home_tab: 'done', reship: { ...NORESHIP, route: 'ebut', courier: '한진택배', tracking_no: '4400' } }, { ...exClaim, status: 'done', step: null, reship_courier: '한진택배', reship_tracking_no: '4400', reshipped_at: '2026-12-31T09:00:00Z', reship: { route: 'ebut', ebut_at: '2026-12-31T02:00:00Z', delivered_at: '2027-01-02T09:00:00Z' } })
+		);
+		expect(done.logi?.chip).toEqual({ label: '배송 완료', tone: 'grey' });
+		expect(done.timeline.map((t) => [t.text, t.who]).slice(-3)).toEqual([['이벗 교환 발주', '자동'], ['재발송 운송장 · 한진택배 4400 · 고객에게 알림', '자동'], ['배송 완료 · 교환 완료', '자동']]);
+	});
+	it('상세 · 송장 직접 입력 — 발주 단계 대신 직접 입력 · 타임라인 운영(운영 처리 기록 reship) · [송장 정정]', () => {
+		const at = '2026-12-30T05:00:00Z';
+		const v = claimDetailView(
+			detail({ ...ex, phase: 'reship', reship: { ...NORESHIP, state: 'shipping', route: 'manual', courier: '우체국택배', tracking_no: '6000' } }, { ...exClaim, reship_courier: '우체국택배', reship_tracking_no: '6000', reshipped_at: at, reship: { state: 'shipping', route: 'manual' } }, { reshipTypable: true, log: [{ at, action: 'reship', detail: {} }] })
+		);
+		expect(v.logi?.steps.map((s) => s.label)).toEqual(['교환 접수', '송장 직접 입력(운영)', '배송 완료(발송 10일 자동)']);
+		expect(v.logi?.rows[0]).toEqual({ k: '교환 주문', v: '이벗이 아닌 곳에서 보냈어요(송장 직접 입력)', tone: 'grey' });
+		expect(v.notes[0].text).toBe('직접 입력한 송장으로 배송 중이에요 · 발송 10일이 지나면 교환이 완료돼요');
+		expect(v.timeline.at(-1)).toMatchObject({ text: '송장 직접 입력 · 우체국택배 6000 · 고객에게 알림', who: '운영' });
+		expect(v.reship).toEqual({ label: '송장 정정', info: '정정하면 고객에게 바뀐 운송장으로 다시 알려요 · 교환 완료 시점(발송 10일)은 그대로예요', fix: true, courier: '우체국택배', trackingNo: '6000' });
+	});
+	it('결과 · 거절 문구', () => {
+		expect(reshipToast({ already: false, mailed: true })).toEqual({ text: '송장을 저장했어요 · 배송 중이에요 · 고객에게 운송장을 알렸어요', tone: 'ok' });
+		expect(reshipToast({ already: false, mailed: false }).tone).toBe('error');
+		expect(reshipToast({ already: true, mailed: false }).text).toBe('이미 같은 송장이에요');
+		expect(claimFailText('EBUT_REGISTERED')).toBe('이벗에 이미 교환 발주가 들어갔어요 — 재발송 운송장은 오후 6시에 자동으로 받아와요');
+		expect([claimFailText('BAD_COURIER'), claimFailText('BAD_TRACKING')]).toEqual(['택배사를 골라 주세요', '운송장 번호는 숫자 8~30자리예요']);
+		expect(claimFailText('RESHIP_BUSY')).toBe('지금 이벗에 교환 발주를 넣는 중이에요 — 두 번 나가지 않게 잠시 뒤 화면을 새로 고쳐 확인해 주세요');
+	});
+});
+
 describe('승인 · 반려 창', () => {
 	it('승인 — 서버 선택지 · 막힌 처리(차감 뒤 0원 이하)는 빼고 · 이름 · 두 번째 확인 문구 · 한도는 서버 값', () => {
 		const m = claimModal(detail({ phase: 'waiting' }, { status: 'pending', option_deductions: { refund: 0, partial: null } }, { quotes: { options: { refund: quote(32000) } }, optionNext: { refund: 'refund', reship: 'reship' } }), 'approve');
@@ -264,7 +352,7 @@ describe('뒤로가기 · 결과 · 거절 문구', () => {
 		expect([claimFailText('WHAT'), claimFailText(undefined)]).toEqual(['잠시 후 다시 시도해주세요', '잠시 후 다시 시도해주세요']);
 	});
 	it('CS 숫자 — 0143 교환 · 환불 칸 · 옛 응답은 0', () => {
-		expect(csCountsFromJson({ answer_hours: 48, claim_collect: 3, claim_collect_refund: 2, pickup_failed: 1, refund_failed: 4 })).toMatchObject({ claimCollect: 3, claimCollectRefund: 2, pickupFailed: 1, refundFailed: 4 });
+		expect(csCountsFromJson({ answer_hours: 48, claim_collect: 3, claim_collect_refund: 2, pickup_failed: 1, refund_failed: 4, reship_failed: 2 })).toMatchObject({ claimCollect: 3, claimCollectRefund: 2, pickupFailed: 1, refundFailed: 4, reshipFailed: 2 });
 		expect(csCountsFromJson({ answer_hours: 48 })).toMatchObject({ claimCollect: 0, pickupFailed: 0, refundFailed: 0, claimsTodo: 0, todo: 0, urgent: false });
 		// 배지 합계 · 빨강은 서버 값 그대로(화면이 더하지 않는다)
 		expect(csCountsFromJson({ claims_todo: 5, inquiries_todo: 4, todo: 9, urgent: true, claim_collect: 1 })).toMatchObject({ claimsTodo: 5, inquiriesTodo: 4, todo: 9, urgent: true });
