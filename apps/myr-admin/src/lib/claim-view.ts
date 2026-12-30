@@ -1,10 +1,11 @@
 /**
- * 운영 콘솔 교환 · 환불 화면 — 서버 응답(0143 `myr_app_admin_claim_list` · `myr_app_admin_claim` · `myr_app_admin_cs_counts`)을 화면 모양으로(목록 · 상세 · 승인 창 · 결과 문구).
+ * 운영 콘솔 교환 · 환불 화면 — 서버 응답(0143 · 0144 `myr_app_admin_claim_list` · `myr_app_admin_claim` · `myr_app_admin_cs_counts`)을 화면 모양으로(목록 · 상세 · 승인 창 · 결과 문구).
  * `$env` · `$app` 을 import 하지 않는 순수 모듈 — `src/test/claim-view.test.ts`.
  * 판정은 서버 값 그대로(백엔드 원칙 1): 지금 상태 `phase`(myr_admin_claim_phase — 회수 확인 필요 · 회수 신청 실패 · 환불 실패 …) · 속한 곳 `home_tab` ·
- * 처리 방법 선택지 · 회수 필요 · 환불 여부(option_collects · option_deductions) · 예상 금액(refundQuote) · 회수 상태 · 환불 실패 횟수 · 메시지 한도. 여기서는 글자 · 칩 · 버튼만 고른다.
+ * 처리 방법 선택지 · 회수 필요 · 환불 여부(option_collects · option_deductions) · 예상 금액(refundQuote) · 회수 상태 · 환불 실패 횟수 · 메시지 한도 ·
+ * 교환 발송 상태 · 방법 · 다음 발주 시각(0144 myr_claim_reship_state · _route · myr_prepare_next_run) · [송장 직접 입력] 허용(reship_typable). 여기서는 글자 · 칩 · 버튼만 고른다.
  */
-import type { Claim, ClaimApproveNext, ClaimQuotes, Resolution } from '@sellery/myr-core/claim-rules';
+import type { Claim, ClaimApproveNext, ClaimQuotes, ClaimReshipRoute, ClaimReshipState, Resolution } from '@sellery/myr-core/claim-rules';
 import { resolutionOption } from '@sellery/myr-core/claim-rules';
 import { displayCode } from '@sellery/myr-core/order-view';
 import { trackingUrl } from '@sellery/myr-core/ship-rules';
@@ -17,8 +18,8 @@ export type ClaimTab = 'exchanges' | 'refunds' | 'collect' | 'done' | 'all';
 export const CLAIM_TABS: ClaimTab[] = ['exchanges', 'refunds', 'collect', 'done', 'all'];
 export const isClaimTab = (v: unknown): v is ClaimTab => CLAIM_TABS.includes(v as ClaimTab);
 
-/** 0143 myr_admin_claim_phase */
-export type ClaimPhase = 'waiting' | 'pickup' | 'pickup_failed' | 'collect' | 'refund' | 'refund_failed' | 'reship' | 'progress' | 'done' | 'rejected';
+/** 0143 myr_admin_claim_phase(0144 교환 발주 실패 reship_failed) */
+export type ClaimPhase = 'waiting' | 'pickup' | 'pickup_failed' | 'collect' | 'refund' | 'refund_failed' | 'reship' | 'reship_failed' | 'progress' | 'done' | 'rejected';
 /** 0143 myr_admin_claim_home_tab */
 export type ClaimHome = 'exchanges' | 'refunds' | 'done' | 'inq_claims' | 'inq_answered';
 
@@ -37,6 +38,8 @@ export type AdminClaimRow = AdminClaimBrief & {
 	courier: string | null;
 	pickup: { state: string | null; route: 'ebut' | 'manual' | null; code: string | null; at: string | null; failed_at: string | null; tracking_no: string | null; tracking_at: string | null };
 	refund_fail: { failed: boolean; count: number; at: string | null; reason: string | null };
+	/** 교환 발송(0144) — 상태 · 방법은 서버 값 · next_run = 다음 이벗 발주 시각(발주 예정 · 실패일 때만) */
+	reship: { state: ClaimReshipState | null; route: ClaimReshipRoute | null; courier: string | null; tracking_no: string | null; next_run: string | null };
 };
 /** 목록 응답 — 탭 숫자 · 회수 확인 필요(그중 환불 · 그중 재발송 — 셋 다 서버가 센다) · 줄 */
 export type AdminClaimList = { tabs: Record<ClaimTab, number>; collect: number; collect_refund: number; collect_reship: number; rows: AdminClaimRow[] };
@@ -52,6 +55,8 @@ export type AdminClaimDetail = {
 	collectMode: ClaimCollectMode;
 	/** 처리 방법마다 승인하면 일어나는 일 — 서버 option_next(0143 myr_claim_approve_next · 승인 응답 next 와 같은 함수) */
 	optionNext: Partial<Record<Resolution, ClaimApproveNext>>;
+	/** [송장 직접 입력] — 서버 reship_typable(0144 myr_claim_reship_typable · 직접 입력 RPC 거절과 같은 함수) */
+	reshipTypable: boolean;
 	log: AdminClaimLog[];
 	photoUrls: string[];
 	quotes: ClaimQuotes;
@@ -67,6 +72,13 @@ export function kstDay(iso: string | null | undefined): string {
 	if (!Number.isFinite(t)) return '—';
 	const d = new Date(t + KST_MS);
 	return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${DOW[d.getUTCDay()]})`;
+}
+/** "12월 31일(수) 오전 11시" — 서버가 준 시각 그대로(발주 시각을 화면이 정하지 않는다) */
+export function kstAt(iso: string | null | undefined): string {
+	const t = iso ? Date.parse(iso) : NaN;
+	if (!Number.isFinite(t)) return '—';
+	const h = new Date(t + KST_MS).getUTCHours();
+	return `${kstDay(iso)} ${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}시`;
 }
 const TAB_NAME: Record<ClaimTab, string> = { exchanges: '교환', refunds: '환불', collect: '회수 확인 필요', done: '완료', all: '전체' };
 const EMPTY: Record<ClaimTab, string> = {
@@ -105,6 +117,8 @@ export function stateChip(r: AdminClaimRow): Chip | null {
 			return { label: '환불 실패', tone: 'red' };
 		case 'reship':
 			return { label: '자동 발송', tone: 'mint' };
+		case 'reship_failed':
+			return { label: '교환 발주 실패', tone: 'red' };
 		case 'done':
 			return { label: r.needs_refund ? '환불 완료' : '교환 완료', tone: 'grey' };
 		case 'rejected':
@@ -122,6 +136,8 @@ export function claimTodo(r: AdminClaimRow): { t: string; tone: Tone } | null {
 			return { t: '회수 확인', tone: 'orange' };
 		case 'refund_failed':
 			return { t: '환불 다시', tone: 'red' };
+		case 'reship_failed':
+			return { t: '이벗 상품 확인', tone: 'red' };
 		case 'waiting':
 			return r.overdue ? { t: '대신 승인 · 반려', tone: 'orange' } : null;
 		default:
@@ -144,6 +160,13 @@ function claimEvt(r: AdminClaimRow): string {
 	if (r.phase === 'pickup') return r.pickup.state === 'requested' ? (r.pickup.code ? `회수 접수 ${r.pickup.code}` : '회수 접수됨') : '이벗 회수 신청 대기';
 	if (r.phase === 'collect') return r.pickup.state === 'tracking' ? `회수 운송장 ${pickupTracking(r) ?? ''}`.trim() : '운영 직접 회수';
 	if (r.phase === 'refund_failed') return `환불 ${r.refund_fail.count}번 실패`;
+	// 교환 발송 — 어디까지 왔는지는 서버 교환 발송 상태(reship.state · 0144 myr_claim_reship_state)
+	if (r.phase === 'reship_failed') return '이벗 교환 발주 실패';
+	if (r.phase === 'reship') {
+		if (r.reship.state === 'shipping') return `배송 중 · ${courierNo(r.reship.courier, r.reship.tracking_no) ?? ''}`.trim();
+		if (r.reship.state === 'registered') return '교환 발주 완료 · 오후 6시 운송장 수집';
+		return `${kstAt(r.reship.next_run)} 이벗 교환 발주`;
+	}
 	return '';
 }
 /** 목록 오른쪽 둘째 줄 */
@@ -160,7 +183,9 @@ function claimRightSub(r: AdminClaimRow): string {
 		case 'refund':
 			return '환불 진행 중';
 		case 'reship':
-			return '교환 발주 대기';
+			if (r.reship.state === 'shipping') return `배송 중 · ${r.reship.courier ?? '택배'}`;
+			if (r.reship.state === 'registered') return '이벗 발주됨 · 재발송 운송장 대기';
+			return `${kstAt(r.reship.next_run)} 발주 예정`;
 		default:
 			return '';
 	}
@@ -238,34 +263,57 @@ function logi(r: AdminClaimRow, c: Claim): { chip: Chip; steps: Step[]; rows: { 
 					: { label: '회수 중', tone: 'grey' };
 		return { chip, steps: st, rows: pickRows };
 	}
-	// 재발송 — 교환 발주 · 재발송 운송장(7c 이벗 교환 주문) · 배송 완료
-	const reship: [string, string | null][] = [
-		['교환 발주', null],
-		['재발송 운송장', c.reshippedAt],
-		['배송 완료', finished ? c.doneAt : null]
-	];
+	// 재발송(0144) — 교환 발주(평일 11시 이벗 · ordGbn 2) · 재발송 운송장(18시 자동) · 배송 완료(택배사 91 · 발송 10일) / 송장 직접 입력이면 발주 대신 직접 입력
+	const rs = c.reship;
+	const typed = rs.route === 'manual';
+	const reship: [string, string | null][] = typed
+		? [
+				['송장 직접 입력(운영)', c.reshippedAt],
+				['배송 완료(발송 10일 자동)', rs.deliveredAt]
+			]
+		: [
+				['교환 발주', rs.ebutAt],
+				['재발송 운송장(오후 6시 자동)', c.reshippedAt],
+				['배송 완료', rs.deliveredAt]
+			];
 	const defs: [string, string | null][] = r.needs_collect ? [...pick, ...reship] : [['교환 접수', c.decidedAt], ...reship];
 	const st = steps(defs, finished);
 	if (failed) st[0] = { label: '회수 접수 실패', at: kstStamp(c.pickup.failedAt), state: 'fail' };
+	// 발주 단계 — 예정이면 서버 다음 발주 시각 · 실패면 빨간 점(다음 평일 11시에 다시)
+	const order = st.length - reship.length;
+	if (!typed && rs.state === 'due') st[order] = { ...st[order], at: `${kstAt(r.reship.next_run)} 예정` };
+	if (!typed && rs.state === 'failed') st[order] = { label: '교환 발주 실패', at: kstStamp(rs.failedAt), state: 'fail' };
 	const chip: Chip = failed
 		? { label: '회수 신청 실패', tone: 'red' }
 		: finished
 			? { label: '배송 완료', tone: 'grey' }
-			: r.phase === 'collect'
-				? { label: manual ? '회수 확인 필요' : '운송장 확인 필요', tone: 'orange' }
-				: r.phase === 'reship'
-					? { label: '재발송 중', tone: 'grey' }
+			: rs.state
+				? RESHIP_CHIP[rs.state]
+				: r.phase === 'collect'
+					? { label: manual ? '회수 확인 필요' : '운송장 확인 필요', tone: 'orange' }
 					: { label: '회수 중', tone: 'grey' };
+	const orderRow: { k: string; v: string; tone: Tone } = typed
+		? { k: '교환 주문', v: '이벗이 아닌 곳에서 보냈어요(송장 직접 입력)', tone: 'grey' }
+		: rs.route === 'ebut'
+			? { k: '교환 주문', v: `이벗 발주 ${kstStamp(rs.ebutAt)} · ₩0 · 결제 없음`, tone: 'plain' }
+			: { k: '교환 주문', v: r.reship.next_run ? `${kstAt(r.reship.next_run)}에 발주해요` : '회수를 확인하면 평일 오전 11시에 발주해요', tone: 'grey' };
 	return {
 		chip,
 		steps: st,
 		rows: [
 			...(r.needs_collect ? pickRows : []),
-			{ k: '교환 주문', v: '평일 오전 11시에 발주해요', tone: 'grey' },
-			{ k: '재발송 운송장', v: courierNo(c.reshipCourier, c.reshipTrackingNo) ?? '—', tone: c.reshipTrackingNo ? 'plain' : 'grey' }
+			orderRow,
+			{ k: '재발송 운송장', v: courierNo(c.reshipCourier, c.reshipTrackingNo) ?? (typed || finished ? '—' : '오후 6시에 자동으로 받아와요'), tone: c.reshipTrackingNo ? 'plain' : 'grey' }
 		]
 	};
 }
+/** 물류 칸 칩 — 서버 교환 발송 상태마다(시안 "발송 예약" → "이벗 발주됨" → "배송 중") */
+const RESHIP_CHIP: Record<ClaimReshipState, Chip> = {
+	due: { label: '발송 예약', tone: 'grey' },
+	failed: { label: '교환 발주 실패', tone: 'red' },
+	registered: { label: '이벗 발주됨', tone: 'grey' },
+	shipping: { label: '배송 중', tone: 'mint' }
+};
 
 /** 그 기록을 운영 콘솔이 남겼나 — 같은 동작의 운영 처리 기록이 그 시각(같은 트랜잭션 · 1분 안)에 있으면 운영 · 아니면 크론(자동) */
 function byOps(log: AdminClaimLog[], action: string, at: string | null): string {
@@ -286,7 +334,14 @@ function timeline(r: AdminClaimRow, c: Claim, log: AdminClaimLog[]): LogEntry[] 
 		{ at: c.collectedAt, text: log.some((l) => l.action === 'collected' && l.detail.no_tracking === true) ? '회수 완료(운영 확인 · 운송장 없이)' : '회수 완료(운영 확인)', who: '운영' },
 		{ at: c.refundFail.at, text: `환불 실패(${c.refundFail.count}번째)${c.refundFail.reason ? ` · ${c.refundFail.reason}` : ''}`, who: '자동' },
 		{ at: c.refundedAt, text: `환불 완료 ${won(c.refundAmount ?? 0)}`, who: byOps(log, 'refund', c.refundedAt) },
-		{ at: c.reshippedAt, text: `재발송 운송장 · ${courierNo(c.reshipCourier, c.reshipTrackingNo) ?? ''}`.trim(), who: '운영' }
+		{ at: c.reship.failedAt, text: `이벗 교환 발주 실패${c.reship.failReason ? ` · ${c.reship.failReason}` : ''}`, who: '자동' },
+		{ at: c.reship.ebutAt, text: '이벗 교환 발주', who: '자동' },
+		{
+			at: c.reshippedAt,
+			text: `${c.reship.route === 'manual' ? '송장 직접 입력' : '재발송 운송장'} · ${courierNo(c.reshipCourier, c.reshipTrackingNo) ?? ''} · 고객에게 알림`,
+			who: byOps(log, 'reship', c.reshippedAt)
+		},
+		{ at: c.reship.deliveredAt, text: '배송 완료 · 교환 완료', who: '자동' }
 	];
 	return rows
 		.filter((x): x is { at: string; text: string; who: string } => x.at !== null)
@@ -296,6 +351,9 @@ function timeline(r: AdminClaimRow, c: Claim, log: AdminClaimLog[]): LogEntry[] 
 
 export type ClaimAction = 'collect' | 'retry' | 'refund' | 'decide' | null;
 type Armed = { label: string; sure: string; note: string };
+/** [송장 직접 입력] 창 — 이벗 발주 전(발주 예정 · 실패) 새로 넣기 · 직접 입력한 송장 고치기(fix) */
+export type ReshipButton = { label: string; info: string; fix: boolean; courier: string | null; trackingNo: string | null };
+const RESHIP_INFO = '이벗이 아닌 곳에서 새 제품을 보냈을 때만 써요 · 저장하면 이벗 교환 발주가 들어가지 않고 고객에게 운송장을 알려요 · 발송 10일이 지나면 교환이 완료돼요';
 
 /** 뒤로가기 — 주소에 온 곳(?from=inq · ?tab=)이 없으면 서버 값(속한 곳) */
 export function claimBack(home: ClaimHome, from: string | null, tab: string | null): { href: string; label: string } {
@@ -356,7 +414,23 @@ export function claimDetailView(d: AdminClaimDetail) {
 			notes.push({ tone: 'grey', text: `샵이 곧 환불해요(10분마다 자동)${c.refundFail.count ? ` · 지난 시도 ${c.refundFail.count}번 실패` : ''}` });
 			break;
 		case 'reship':
-			notes.push({ tone: 'grey', text: '교환 발주를 기다리고 있어요' });
+			notes.push({
+				tone: 'grey',
+				text:
+					c.reship.route === 'manual'
+						? '직접 입력한 송장으로 배송 중이에요 · 발송 10일이 지나면 교환이 완료돼요'
+						: '이벗이 알아서 보내요 · 재발송 운송장이 붙으면 고객에게 알리고, 택배사 배송 완료(또는 발송 10일)가 찍히면 교환이 완료돼요 · 이벗이 아닌 곳에서 보낼 때만 송장을 직접 입력해 주세요'
+			});
+			break;
+		case 'reship_failed':
+			notes.push({
+				tone: 'red',
+				lines: [
+					`이벗 교환 발주가 실패했어요(${kstStamp(c.reship.failedAt)})${c.reship.failReason ? ` · ${c.reship.failReason}` : ''}`,
+					'이벗 관리자에서 이 상품이 등록돼 있는지 확인해 주세요',
+					`해결하면 ${kstAt(r.reship.next_run)}에 다시 발주돼요 · 이벗이 아닌 곳에서 보냈다면 송장을 직접 입력해 주세요`
+				]
+			});
 			break;
 		case 'waiting':
 			action = 'decide';
@@ -391,7 +465,16 @@ export function claimDetailView(d: AdminClaimDetail) {
 		action,
 		armed,
 		noTrack,
-		track
+		track,
+		reship: d.reshipTypable
+			? ({
+					label: c.reship.route === 'manual' ? '송장 정정' : '송장 직접 입력',
+					info: c.reship.route === 'manual' ? '정정하면 고객에게 바뀐 운송장으로 다시 알려요 · 교환 완료 시점(발송 10일)은 그대로예요' : RESHIP_INFO,
+					fix: c.reship.route === 'manual',
+					courier: c.reshipCourier,
+					trackingNo: c.reshipTrackingNo
+				} satisfies ReshipButton)
+			: null
 	};
 }
 export type ClaimDetailView = ReturnType<typeof claimDetailView>;
@@ -467,6 +550,10 @@ const FAIL: Record<string, string> = {
 	PICKUP_FAILED: '이벗 회수 신청이 실패한 요청이에요 — 먼저 [회수 다시 신청]을 눌러 주세요',
 	EBUT_DISABLED: '이벗 연결 키(EBUT_*)가 없어 회수를 신청할 수 없어요',
 	BUSY: '회수 신청이 진행 중이에요 — 잠시 뒤 다시 확인해 주세요',
+	EBUT_REGISTERED: '이벗에 이미 교환 발주가 들어갔어요 — 재발송 운송장은 오후 6시에 자동으로 받아와요',
+	RESHIP_BUSY: '지금 이벗에 교환 발주를 넣는 중이에요 — 두 번 나가지 않게 잠시 뒤 화면을 새로 고쳐 확인해 주세요',
+	BAD_COURIER: '택배사를 골라 주세요',
+	BAD_TRACKING: '운송장 번호는 숫자 8~30자리예요',
 	NO_SERVICE_KEY: '콘솔 서버 설정이 아직 끝나지 않았어요'
 };
 export const claimFailText = (code: string | undefined, max?: number): string => {
@@ -520,6 +607,12 @@ export function collectToast(out: { refund?: RefundOut; already: boolean }): Toa
 export function pickupToast(out: NonNullable<PickupOut>): Toast {
 	if (!out.ok) return { text: claimFailText(out.code), tone: 'error' };
 	return out.requested ? { text: '이벗 회수를 다시 신청했어요', tone: 'ok' } : { text: `회수 신청이 또 실패했어요${out.reason ? ` · ${out.reason}` : ''}`, tone: 'error' };
+}
+
+/** [송장 직접 입력] · [송장 정정] 뒤 — 같은 송장이면 already(메일 없음) */
+export function reshipToast(out: { already: boolean; mailed: boolean }): Toast {
+	if (out.already) return { text: '이미 같은 송장이에요', tone: 'ok' };
+	return out.mailed ? { text: '송장을 저장했어요 · 배송 중이에요 · 고객에게 운송장을 알렸어요', tone: 'ok' } : { text: '송장을 저장했어요 · 고객 메일은 보내지 못했어요', tone: 'error' };
 }
 
 /** [환불 다시] 뒤 */

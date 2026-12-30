@@ -119,7 +119,7 @@ select is((select jsonb_build_array((j ->> 'collect_refund')::int, (j ->> 'colle
           '요약 — 회수 확인 필요 중 환불 · 재발송(서버가 센다 · 픽스처 pgac4 반품 · pgac7 회수 후 재발송이 각각 들어간다)');
 select is((select (j -> 'tabs' ->> 'all')::int from (select public.myr_app_admin_claim_list('all') j) s),
           (select count(*)::int from public.myr_refund_requests where status in ('progress', 'done')), '전체 숫자 = 진행 중 + 완료');
-select is((select x - 'created_at' - 'decided_at' - 'due' - 'done_at' - 'product' - 'seller' - 'pickup' from jsonb_array_elements(public.myr_app_admin_claim_list('refunds', 'pgac5') -> 'rows') x),
+select is((select x - 'created_at' - 'decided_at' - 'due' - 'done_at' - 'product' - 'seller' - 'pickup' - 'reship' from jsonb_array_elements(public.myr_app_admin_claim_list('refunds', 'pgac5') -> 'rows') x),
           jsonb_build_object('kind', 'claim', 'code', 'pgac5', 'claim_kind', 'refund', 'status', 'progress', 'reason', '단순 변심', 'qty', 1,
                              'waiting', false, 'overdue', false, 'rejected', false, 'buyer', public.myr_mask_name('한도윤'), 'order_code', 'pgtap-ac-1', 'option', '',
                              'phase', 'pickup_failed', 'home_tab', 'refunds', 'resolution', 'partial', 'needs_refund', true, 'needs_collect', true, 'needs_reship', false,

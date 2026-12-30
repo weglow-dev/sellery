@@ -200,6 +200,8 @@ export type Claim = {
 	reshipCourier: string | null;
 	reshipTrackingNo: string | null;
 	reshippedAt: string | null;
+	/** 교환 발송(0144) — 상태는 서버 값(myr_claim_reship_state · 재발송 단계가 아니면 null) · 방법 · 이벗 발주 · 실패 · 배송 완료 · 다음 발주 시각 */
+	reship: ClaimReship;
 	needsRefund: boolean;
 	deduction: number;
 	/** 왕복 배송비(서버 myr_refund_request_fee_due) — 응답에 없으면 null(숫자를 짐작하지 않는다) */
@@ -270,6 +272,24 @@ export function claimPickupFromJson(v: unknown): ClaimPickup {
 		failReason: sn(o.fail_reason),
 		trackingNo: sn(o.tracking_no),
 		trackingAt: sn(o.tracking_at)
+	};
+}
+/** 교환 발송 상태(0144 myr_claim_reship_state) — due 발주 예정 · failed 발주 실패(다음 평일 11시에 다시) · registered 이벗 발주됨(송장 대기) · shipping 배송 중 */
+export type ClaimReshipState = 'due' | 'failed' | 'registered' | 'shipping';
+/** 교환 발송 방법(0144 myr_claim_reship_route) — ebut 이벗 발주 · manual 송장 직접 입력 · 아직 없으면 null(완료 뒤에도 남는다) */
+export type ClaimReshipRoute = 'ebut' | 'manual';
+export type ClaimReship = { state: ClaimReshipState | null; route: ClaimReshipRoute | null; ebutAt: string | null; failedAt: string | null; failReason: string | null; deliveredAt: string | null; nextRun: string | null };
+const RESHIP_STATES: readonly ClaimReshipState[] = ['due', 'failed', 'registered', 'shipping'];
+export function claimReshipFromJson(v: unknown): ClaimReship {
+	const o = obj(v) ?? {};
+	return {
+		state: RESHIP_STATES.includes(o.state as ClaimReshipState) ? (o.state as ClaimReshipState) : null,
+		route: o.route === 'ebut' || o.route === 'manual' ? o.route : null,
+		ebutAt: sn(o.ebut_at),
+		failedAt: sn(o.failed_at),
+		failReason: sn(o.fail_reason),
+		deliveredAt: sn(o.delivered_at),
+		nextRun: sn(o.next_run)
 	};
 }
 export function claimRefundFailFromJson(v: unknown): ClaimRefundFail {
@@ -355,6 +375,7 @@ export function claimFromJson(v: unknown): Claim | null {
 		reshipCourier: sn(o.reship_courier),
 		reshipTrackingNo: sn(o.reship_tracking_no),
 		reshippedAt: sn(o.reshipped_at),
+		reship: claimReshipFromJson(o.reship),
 		needsRefund: o.needs_refund === true,
 		deduction: n(o.deduction),
 		returnFee: typeof o.return_fee === 'number' && Number.isFinite(o.return_fee) ? o.return_fee : null,
@@ -452,10 +473,11 @@ export type ClaimTone = 'accent' | 'muted' | 'ok' | 'danger';
 export const CLAIM_STATUS_LABEL: Record<ClaimStatus, string> = { pending: '처리 대기', progress: '진행 중', done: '완료', rejected: '반려' };
 
 /** 지금 무슨 일이 남았나(고객 화면 한 줄) */
-export function claimStepText(c: Pick<Claim, 'status' | 'step' | 'kind' | 'resolution' | 'refundAmount' | 'reshipCourier' | 'reshipTrackingNo'>): string {
+export function claimStepText(c: Pick<Claim, 'status' | 'step' | 'kind' | 'resolution' | 'refundAmount' | 'reshipCourier' | 'reshipTrackingNo' | 'reship'>): string {
 	if (c.status === 'rejected') return '크리에이터가 요청을 반려했어요';
 	if (c.status === 'done') {
-		if (c.resolution === 'reship' || c.resolution === 'reship_collect') return `새 제품을 보냈어요${c.reshipTrackingNo ? ` · ${c.reshipCourier ?? '택배'} ${c.reshipTrackingNo}` : ''}`;
+		// 0144: 교환은 새 제품이 배송 완료되면 끝난다
+		if (c.resolution === 'reship' || c.resolution === 'reship_collect') return `새 제품이 도착했어요${c.reshipTrackingNo ? ` · ${c.reshipCourier ?? '택배'} ${c.reshipTrackingNo}` : ''}`;
 		return `환불이 끝났어요${c.refundAmount != null ? ` · ${won(c.refundAmount)}` : ''}`;
 	}
 	switch (c.step) {
@@ -466,7 +488,8 @@ export function claimStepText(c: Pick<Claim, 'status' | 'step' | 'kind' | 'resol
 		case 'refund':
 			return '환불을 진행하고 있어요';
 		case 'reship':
-			return '새 제품 발송을 준비하고 있어요';
+			// 배송 중인지는 서버 교환 발송 상태(0144 myr_claim_reship_state)
+			return c.reship.state === 'shipping' ? `새 제품이 출발했어요 · ${c.reshipCourier ?? '택배'} ${c.reshipTrackingNo ?? ''}`.trim() : '새 제품 발송을 준비하고 있어요';
 		default:
 			return '';
 	}
@@ -482,7 +505,11 @@ export function claimTimeline(c: Claim): ClaimTimelineRow[] {
 	if (c.needsCollect) rows.push({ title: '회수 완료', at: c.collectedAt, detail: null, done: !!c.collectedAt });
 	if (c.needsRefund)
 		rows.push({ title: '환불 완료', at: c.refundedAt, detail: c.refundedAt ? claimRefundedText(c) : null, done: !!c.refundedAt });
-	if (c.needsReship) rows.push({ title: '새 제품 발송', at: c.reshippedAt, detail: c.reshipTrackingNo ? `${c.reshipCourier ?? '택배'} ${c.reshipTrackingNo}` : null, done: !!c.reshippedAt });
+	if (c.needsReship) {
+		rows.push({ title: '새 제품 발송', at: c.reshippedAt, detail: c.reshipTrackingNo ? `${c.reshipCourier ?? '택배'} ${c.reshipTrackingNo}` : null, done: !!c.reshippedAt });
+		// 0144: 교환 완료 = 새 제품 배송 완료(택배사 배송 완료 또는 발송 10일)
+		rows.push({ title: '배송 완료', at: c.reship.deliveredAt, detail: null, done: c.reship.deliveredAt !== null });
+	}
 	return rows;
 }
 
@@ -527,27 +554,14 @@ export const DECIDE_MESSAGES: Record<string, string> = {
 	DB_ERROR: '잠시 후 다시 시도해주세요'
 };
 
-/* ---------------- 운영(콘솔 전까지 myr-ops.mjs → 샵 /api/ops/claims) ---------------- */
-export type ClaimOpsInput = { code: string; action: 'collected' | 'refund' } | { code: string; action: 'reship'; courier: string; trackingNo: string };
-/** `{ code, action: collected | refund | reship, courier?, trackingNo? }` — 코드 소문자(RQ2001 → rq2001) · 택배사 별칭 정리 · 운송장 숫자만. 틀리면 field 와 문구 */
-export function parseClaimOpsInput(raw: unknown): { ok: true; input: ClaimOpsInput } | { ok: false; field: 'code' | 'action' | 'courier' | 'trackingNo'; message: string } {
+/* ---------------- 운영 콘솔 [송장 직접 입력](0144) ---------------- */
+export type ClaimReshipInput = { courier: string; trackingNo: string };
+/** `{ courier, trackingNo }` — 택배사 별칭 정리 · 운송장 숫자만(입력 형식 규칙 — 서버 myr_courier_ok · myr_tracking_ok 가 최종). 틀리면 field 와 문구 */
+export function parseClaimReshipInput(raw: unknown): { ok: true; input: ClaimReshipInput } | { ok: false; field: 'courier' | 'trackingNo'; message: string } {
 	const b = obj(raw);
-	const code = typeof b?.code === 'string' ? b.code.trim().replace(/^#/, '').toLowerCase() : '';
-	if (!CLAIM_CODE_RE.test(code)) return { ok: false, field: 'code', message: '요청번호 형식이 올바르지 않아요 (예: RQ2001)' };
-	if (b?.action === 'collected' || b?.action === 'refund') return { ok: true, input: { code, action: b.action } };
-	if (b?.action !== 'reship') return { ok: false, field: 'action', message: 'action 은 collected · refund · reship 중 하나예요' };
-	const courier = normalizeCourier(typeof b.courier === 'string' ? b.courier : '');
+	const courier = normalizeCourier(typeof b?.courier === 'string' ? b.courier : '');
 	if (!isCourier(courier)) return { ok: false, field: 'courier', message: `택배사는 ${COURIERS.join(' · ')} 중 하나예요` };
-	const trackingNo = normalizeTracking(typeof b.trackingNo === 'string' ? b.trackingNo : '');
+	const trackingNo = normalizeTracking(typeof b?.trackingNo === 'string' ? b.trackingNo : '');
 	if (!TRACKING_RE.test(trackingNo)) return { ok: false, field: 'trackingNo', message: '운송장 번호는 숫자 8~30자리예요' };
-	return { ok: true, input: { code, action: 'reship', courier, trackingNo } };
+	return { ok: true, input: { courier, trackingNo } };
 }
-export const CLAIM_OPS_MESSAGES: Record<string, string> = {
-	NOT_FOUND: '요청을 찾을 수 없어요',
-	NOT_READY: '지금 단계에서 할 수 없는 처리예요(요청 상태 · 처리 방법을 확인해주세요)',
-	BAD_COURIER: `택배사는 ${COURIERS.join(' · ')} 중 하나예요`,
-	BAD_TRACKING: '운송장 번호는 숫자 8~30자리예요',
-	NO_SERVICE_KEY: '처리가 아직 설정되지 않았어요',
-	DB_ERROR: '잠시 후 다시 시도해주세요'
-};
-export const claimOpsMessage = (code: string): string => CLAIM_OPS_MESSAGES[code] ?? CLAIM_OPS_MESSAGES.DB_ERROR;

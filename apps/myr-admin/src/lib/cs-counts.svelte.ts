@@ -2,7 +2,7 @@
  *  콘솔 레이아웃(첫 진입)과 고객 문의 · 교환 · 환불 목록(열 때)이 넣는다. 못 읽으면 null → 0. */
 import type { AdminCsCounts } from './inquiry-view';
 
-const ZERO: AdminCsCounts = { answerHours: 0, inquiryWaiting: 0, claimWaiting: 0, late: 0, claimCollect: 0, claimCollectRefund: 0, claimCollectReship: 0, pickupFailed: 0, refundFailed: 0, claimsTodo: 0, inquiriesTodo: 0, todo: 0, urgent: false };
+const ZERO: AdminCsCounts = { answerHours: 0, inquiryWaiting: 0, claimWaiting: 0, late: 0, claimCollect: 0, claimCollectRefund: 0, claimCollectReship: 0, pickupFailed: 0, refundFailed: 0, reshipFailed: 0, claimsTodo: 0, inquiriesTodo: 0, todo: 0, urgent: false };
 
 class CsCounts {
 	real = $state<AdminCsCounts | null>(null);

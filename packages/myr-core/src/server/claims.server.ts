@@ -8,7 +8,9 @@
  *   운영 콘솔:    decideClaimAsAdmin(adminId, code, body)     대행 승인/반려(0143 · 크리에이터와 같은 본문) → 고객 메일 → 회수 없는 환불이면 바로 환불 · 회수가 필요하면 바로 이벗 회수 신청
  *                collectClaim(code, adminId)                 회수 완료(운영 확인 · 회수 운송장 또는 직접 회수) → 환불 차례면 바로 환불(actor admin)
  *                retryClaimRefund(code, adminId)             [환불 다시] — 환불 실패(3번)여도 바로
- *   운영 · 크론:  adminClaims(openOnly) · reshipClaim(code, courier, tracking)(→ 고객 메일 · 7c 전까지 운영 스크립트)
+ *                reshipClaim(code, courier, tracking, adminId)  [송장 직접 입력](0144 · 이벗 발주 전 · 직접 입력 송장 고치기) → 배송 중 · 새 송장이면 고객 메일
+ *                (이벗 교환 발주 · 18시 재발송 운송장 · 배송 완료는 발주 · 송장 크론 — server/fulfillment.server.ts)
+ *   크론:
  *                retryClaimRefunds()                         환불 차례인 요청(1분 지남 · 환불 실패 3번은 빼고) — 샵 크론 reconcile. 크리에이터 승인 뒤 바로 환불(파손)은 여기서 나간다
  * 환불 실패(0143): refundItems 가 실패하면 myr_app_claim_refund_fail 로 한 번 센다 — 연속 3번이면 "환불 실패"(크론 제외 · 운영 [환불 다시]) · 성공하면 풀린다.
  * 운영 콘솔(2026-12-04 결정 — 콘솔에도 TOSS_SECRET_KEY)은 refundItems 를 바로 부르고, 운영자(adminId)는 세션에서 — 운영 처리 기록(myr_admin_actions)에 남는다.
@@ -193,12 +195,6 @@ async function recordRefundFail(code: string, failCode: string, message: string 
 }
 
 /* ---------------- 운영 · 크론 ---------------- */
-export async function adminClaims(openOnly = true): Promise<Claim[]> {
-	const { data, error } = await admin().rpc('myr_app_admin_claims', { p_open_only: openOnly });
-	if (error) throw new Error(`myr_app_admin_claims failed: ${error.message}`);
-	return claimsFromJson(data);
-}
-
 export type ClaimOpsResult = { ok: true; already: boolean; claim: Claim; refund?: ClaimRefundOutcome; mailed?: boolean } | { ok: false; code: string };
 
 /** 회수 완료(운영 확인) → 환불할 차례면 바로 환불(actor admin). 회수 운송장 전 NO_TRACKING · 회수 신청 실패 PICKUP_FAILED(0143 · 버튼과 같은 서버 판정) */
@@ -245,9 +241,10 @@ export async function decideClaimAsAdmin(adminId: string, code: string, body: Cl
 	return { ok: true, claim: after, next: claimApproveNextOf(r.next), ...(refund ? { refund } : {}), ...(pickup ? { pickup } : {}) };
 }
 
-/** 재발송 송장 → 고객 메일(새 기록일 때만) */
-export async function reshipClaim(code: string, courier: string, trackingNo: string): Promise<ClaimOpsResult> {
-	const { data, error } = await admin().rpc('myr_app_admin_claim_reship', { p_code: code.trim().toLowerCase(), p_courier: courier, p_tracking_no: trackingNo });
+/** [송장 직접 입력](0144) — 이벗이 아닌 곳에서 보낸 교환 송장 → 배송 중(완료는 발송 10일 · 18시 크론) · 고객 메일(새 기록일 때만) · adminId = 운영 콘솔 세션 운영자.
+ *  허용은 서버 myr_claim_reship_typable(상세 버튼 reship_typable 과 같은 함수) — 이벗 발주 뒤 EBUT_REGISTERED · 11시 발주 중 RESHIP_BUSY · 재발송할 차례가 아니면 NOT_READY */
+export async function reshipClaim(code: string, courier: string, trackingNo: string, adminId: string | null = null): Promise<ClaimOpsResult> {
+	const { data, error } = await admin().rpc('myr_app_admin_claim_reship', { p_code: code.trim().toLowerCase(), p_courier: courier, p_tracking_no: trackingNo, p_admin: adminId });
 	if (error) {
 		console.error('[claims] reship failed:', error.message);
 		return fail('DB_ERROR');

@@ -107,5 +107,5 @@ export function claimShipping(c: Pick<Claim, 'order'>): OrderShipping {
 export const STEP_TEXT: Record<string, string> = {
 	collect: 'MYR 운영팀이 회수를 접수해요 — 회수 확인 뒤 다음 단계로',
 	refund: '환불을 진행하고 있어요',
-	reship: 'MYR 물류센터에서 새 제품을 보낼 준비를 해요'
+	reship: 'MYR 물류센터가 새 제품을 보내요 — 새 제품이 배송 완료되면 교환이 끝나요'
 };

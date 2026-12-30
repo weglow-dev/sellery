@@ -18,7 +18,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "./lib/myr-ops-plan.mjs";
+import { parseArgs } from "./lib/myr-script-args.mjs";
 import { DEFAULT_CONSOLE_URL, consoleBase, formatInvitesTable } from "./lib/myr-invites-plan.mjs";
 
 function loadEnv() {

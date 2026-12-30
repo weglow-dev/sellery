@@ -55,7 +55,7 @@ export type AdminClaimBrief = {
 export type AdminInquiryList = { tabs: Record<InquiryTab, number>; late: number; answer_hours: number; rows: (AdminInquiryRow | AdminClaimBrief)[] };
 export type AdminCsMessage = { id: string; sender: 'customer' | 'seller' | 'admin'; actor_role: 'customer' | 'seller' | 'admin'; body: string; created_at: string };
 export type AdminInquiryDetail = { row: AdminInquiryRow; can_answer: boolean; body_max: number; order_code: string | null; messages: AdminCsMessage[] };
-/** 0140 · 0143 myr_app_admin_cs_counts — 고객 문의 · 승인 전 요청 · 기한 지남 + 교환 · 환불 운영 할 일(회수 확인 필요 · 그중 환불 · 그중 재발송 · 회수 신청 실패 · 환불 실패) */
+/** 0140 · 0143 · 0144 myr_app_admin_cs_counts — 고객 문의 · 승인 전 요청 · 기한 지남 + 교환 · 환불 운영 할 일(회수 확인 필요 · 그중 환불 · 그중 재발송 · 회수 신청 실패 · 환불 실패 · 교환 발주 실패) */
 export type AdminCsCounts = {
 	answerHours: number;
 	inquiryWaiting: number;
@@ -66,7 +66,8 @@ export type AdminCsCounts = {
 	claimCollectReship: number;
 	pickupFailed: number;
 	refundFailed: number;
-	/** 배지 — 교환 · 환불 할 일 · 고객 문의 할 일 · 둘의 합(메뉴) · 빨강(기한 지남 · 회수 신청 실패 · 환불 실패) — 서버가 더한다(0143) */
+	reshipFailed: number;
+	/** 배지 — 교환 · 환불 할 일 · 고객 문의 할 일 · 둘의 합(메뉴) · 빨강(기한 지남 · 회수 신청 실패 · 환불 실패 · 교환 발주 실패) — 서버가 더한다(0143 · 0144) */
 	claimsTodo: number;
 	inquiriesTodo: number;
 	todo: number;
@@ -192,6 +193,7 @@ export function csCountsFromJson(v: unknown): AdminCsCounts | null {
 		claimCollectReship: n('claim_collect_reship'),
 		pickupFailed: n('pickup_failed'),
 		refundFailed: n('refund_failed'),
+		reshipFailed: n('reship_failed'),
 		claimsTodo: n('claims_todo'),
 		inquiriesTodo: n('inquiries_todo'),
 		todo: n('todo'),

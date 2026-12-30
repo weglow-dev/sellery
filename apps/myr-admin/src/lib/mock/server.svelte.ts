@@ -640,6 +640,7 @@ class MockServer {
 			row('cs', 'CS', 'm_claims', '/cs', [
 				chip('환불 실패', csCounts.counts.refundFailed, 'red', '/cs?tab=refunds'),
 				chip('회수 신청 실패', csCounts.counts.pickupFailed, 'red', '/cs?tab=all'),
+				chip('교환 발주 실패', csCounts.counts.reshipFailed, 'red', '/cs?tab=exchanges'),
 				chip('회수 확인 필요', csCounts.counts.claimCollect, 'orange', '/cs?tab=collect')
 			]),
 			row('talk', '파트너팀 톡', 'm_talk', '/talk', [chip('답할 차례', talk.counts.waiting, 'orange', '/talk?tab=wait')]),

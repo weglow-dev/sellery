@@ -25,7 +25,7 @@
 | 2 | 문의(§7-1) | **콘솔(2026-12-04 · 0140)** — 목록 · 상세 · 대행 답변 | 크리에이터 미응답 대비 · **정지된 크리에이터의 문의 · 교환 · 환불은 운영이 답한다**(0137 정지 창 안내 — CS 단계에서 운영 답변 · 처리가 붙어야 실제로 된다) |
 | 2 | 파트너팀 톡(§7-2) | **콘솔(2026-12-01 · 0131)** — 스크립트 `myr-talk.mjs` 는 지웠다 | 크리에이터 [문의]가 메일 대신 여기로 온다(0125) · 답장이 터미널에서만 된다 |
 | 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | **콘솔(2026-12-02 · 0135 읽기 · 0136 확인 완료 · 다시 입력 요청 · 0137 정지 · 복구)** — 스크립트 `myr-creators.mjs settle-*` · `suspend` · `reactivate` 와 크리에이터 콘솔 `/api/ops/settle` 은 지웠다 · 계정 연결은 아직 `account` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
-| 2 | 교환 · 환불 운영(§8) | `myr-ops.mjs claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims` — **이벗 회수 신청 · 회수 운송장은 자동(2026-12-04 · 0142 · 7a)** · **화면 · 회수 확인 · 환불 다시 · 운영 대행 승인(2026-12-29 · 0143 · 7b — `claims` · `collected` · `claim-refund` 를 대신)** · 교환 발주(7c) · 예외 환불(7d) | 회수 확인이 있어야 환불이 나간다 |
+| 2 | 교환 · 환불 운영(§8) | **이벗 회수 신청 · 회수 운송장은 자동(2026-12-04 · 0142 · 7a)** · **화면 · 회수 확인 · 환불 다시 · 운영 대행 승인(2026-12-29 · 0143 · 7b)** · **교환 발주 · 재발송 운송장 · 배송 완료로 교환 완료 · [송장 직접 입력](2026-12-30 · 0144 · 7c — 스크립트 `myr-ops.mjs` 와 샵 `/api/ops/claims` · `/api/ops/prepare` 는 지웠다)** · 예외 환불(7d) | 회수 확인이 있어야 환불이 나간다 |
 | 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
 | 2 | 제조 원장(§10-1) | `myr-settle.mjs pending` · `mfg` · `mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held` | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
 | 2 | 지급(§11) | 자동 이체(0127 · 샵 크론) · `myr-settle.mjs retry` · `paid`(예외) · `unpaid` · `hold` · `release` | 평소 지급은 자동 이체라 운영 할 일이 없다 — 운영 조치 필요 · 결과 확인 필요 같은 예외만 토스 대시보드에서 확인하고 `retry`(다시 보내기) · `paid`(예외 기록)로 마무리 · 보류 · 해제 · 계좌 원문은 다루지 않는다(0127) |
@@ -45,7 +45,7 @@
 | 답변 없는 문의(24시간) | 새 RPC |
 | 파트너팀 톡 답할 차례 · 가장 오래 기다린 시간 | `myr_app_admin_partner_threads(true)` 길이 · 응답 `last_message_at`(0125) |
 | 새 초대 요청 | `myr_app_admin_invite_list('requested')`(0070) |
-| 교환 · 환불 단계별 | `myr_app_admin_claims`(0078) |
+| 교환 · 환불 단계별 | ~~`myr_app_admin_claims`(0078)~~ → 0144 에서 지움 · 콘솔 목록 `myr_app_admin_claim_list`(0143) |
 | 정산 정보 확인 대기 | `myr_app_admin_creator_counts` `settle_wait`(0135 · 원문 목록 `myr_app_admin_settle_infos` 는 0136 에서 지웠다) |
 | 제조금액 미입력 판매 중 상품 · 보류된 정산 | `myr_mfg_pending` |
 | 지급 가능 N · 금액 합 | 보낼 지급 건 `myr_payout_send_list`(0127 · 요청 시간에만) — 홈은 카운트 전용 RPC 를 새로(`myr_payout_to_pay` 는 0127 에서 지웠다) |
@@ -106,7 +106,7 @@
     - 허용 = 버튼(`myr_admin_creator_can` stop · restore · 아니면 `WRONG_STATUS`) · MYR 크리에이터가 아니면 `NOT_FOUND`(`sellers` 를 같이 쓰는 셀러리 인플루언서의 `active` 를 바꾸지 않는다).
     - 효과는 새 판정 없이 `sellers.active` 하나 — 샵 노출 · 장바구니 · 결제(`myr_product_visible`) · 크리에이터 콘솔 `/suspended`(`sellerContext`) · 운영 콘솔 정지 탭.
     - **정지 중에는 [확인 완료] · [다시 입력 요청]이 없다**(2026-12-02 결정 A — 홈 "확인 대기" 숫자 · 대기 탭이 정지를 빼므로 버튼 · RPC 허용 `myr_admin_creator_can` 도 맞춘다 · 확인 대기인 채 정지한 크리에이터의 지급은 복구 → 확인 뒤에 풀린다).
-    - 정지 중 CS 는 운영이 답한다(창 안내 그대로 · 2026-12-02 확인) — 배송은 지금 주문 상세 [송장 입력]으로 되고, 고객 문의 답변 · 교환 · 환불 처리는 CS 단계(작업 순서 6 · 7)에서 붙는다. 그 전에는 문의 답변 화면이 없고 교환 · 환불은 `myr-ops.mjs` 스크립트.
+    - 정지 중 CS 는 운영이 답한다(창 안내 그대로 · 2026-12-02 확인) — 배송은 지금 주문 상세 [송장 입력]으로 되고, 고객 문의 답변 · 교환 · 환불 처리는 CS 단계(작업 순서 6 · 7)에서 붙는다. 그 전에는 문의 답변 화면이 없고 교환 · 환불은 `myr-ops.mjs` 스크립트(0143 · 0144 에서 콘솔로 옮기고 스크립트는 지웠다).
     - **정지해도 정산 · 지급은 그대로 나간다**(2026-12-02 결정 — 번 돈 · 막을 땐 지급 단계의 지급 보류) · 이미 들어온 주문의 발송 · 환불도 그대로(운영이 챙긴다).
     - 운영 처리 기록(0132 seller) `stop`(사유) · `restore` · 상세 머리 아래 정지 안내(언제 · 운영 · 사유 — `myr_admin_creator_stop_info` · 0137 이전 스크립트 정지는 "처리 기록이 없어요").
     - 정지 판정은 `myr_seller_stopped` 하나(리뷰 2026-12-02) — `active` 를 직접 읽던 곳을 바꿨다: DB `myr_app_seller_save_product`(0137 다시 정의) · 크리에이터 콘솔 게이트 `sellerContext` · 비밀번호 재설정 · 스크립트 `myr-creators.mjs` · `myr-products.mjs`(TS 는 PostgREST 계산 칸 `stopped:myr_seller_stopped`). 검사: pgTAP 정지 규칙이 `and s.active` 모양도 · check-boundaries (h) 가 `seller.active` · `sellers` select 의 `active` 를 막는다.
@@ -127,7 +127,7 @@
     - 허용 = 버튼과 같은 `myr_admin_order_can`(송장 입력 · 정정 · 배송 완료 — 그전에는 배송 완료 주문도 정정됐다) · 운영 처리 기록(0132) `ship` · `fix_ship`(이전 송장) · `deliver`(배송일 · 줄 수) — 처리 이력에서는 같은 일을 자동 줄과 겹치지 않게 운영 기록 한 줄로.
     - 배송 준비 중(이벗 발주된) 주문에도 [송장 입력] — 창 안내 "이벗에 이미 발주된 주문이에요 · 이벗 송장이 오면 그 송장으로 바뀌어요"(18시 수집이 덮어쓴다 · 2026-12-02 결정).
     - 배송 완료일 `myr_deliver_date_ok` — 발송일(배송 중 줄의 가장 이른 발송 `myr_order_first_shipped_at` · 한국 날짜) 이후 · 오늘 이전(그전에는 결제일 이후) · 거절 응답에 발송 시각 · 기록 시각은 고른 날 정오와 마지막 발송 시각 중 늦은 것.
-    - 지운 것: `myr_app_admin_ship_pending` · `myr_app_admin_undelivered` · 스크립트 `orders` · `ship` · `ship-csv` · `deliver` · `undelivered`(+ plan 함수 · 테스트) · 샵 `/api/ops/ship` · `/api/ops/deliver` · 목 `mock/orders.svelte.ts`. `prepare` · `claims` 와 `MYR_SHOP_URL` 은 교환 · 환불 단계까지 남는다.
+    - 지운 것: `myr_app_admin_ship_pending` · `myr_app_admin_undelivered` · 스크립트 `orders` · `ship` · `ship-csv` · `deliver` · `undelivered`(+ plan 함수 · 테스트) · 샵 `/api/ops/ship` · `/api/ops/deliver` · 목 `mock/orders.svelte.ts`. ~~`prepare` · `claims` 와 `MYR_SHOP_URL` 은 교환 · 환불 단계까지 남는다~~ → 0144 에서 지웠다(§6).
     - [송장 입력]과 [송장 정정]은 서버에 방식(`p_mode` ship · fix)을 보낸다 — 입력은 아직 안 보낸 줄만(이미 나간 다른 상자 송장은 그대로 · 주문 칸은 비었을 때만) · 응답 · 배송 시작 메일은 넣은 송장. 0120 은 주문 칸 송장이 있으면 다른 상자 줄까지 덮어썼다(리뷰 재현 · pgTAP 고정).
     - [송장 정정]은 고칠 상자를 고른다(배송 중인 상자만 — 상세 줄 `in_transit` · 이미 받은 상자는 빠지고 서버도 `BOX_DELIVERED` · 하나면 "고칠 송장" 한 줄) — 고른 상자의 송장(`p_from`)을 단 줄만 바뀌고, 그사이 18시 이벗 수집이 그 송장을 바꿨으면 `STALE_BOX`("그사이 이 송장이 바뀌었어요 · 새로고침해 주세요" · 메일 · 기록 없음). 주문 칸(대표 송장)은 판단에 쓰지 않는다 — 고친 상자를 가리켰거나 어느 줄에도 없으면 따라 바뀐다. 주문 칸 기준이던 때는 이벗 수집 뒤 줄과 어긋나 0줄을 고치고도 성공 · 없는 송장으로 메일이 갔다(리뷰 재현 · pgTAP 고정).
     - 한계(2026-12-02 · 그대로 둠): [배송 완료]는 그 주문의 배송 중 상자 전부를 한 날짜로 기록한다 — 상자마다 발송일이 다르면 기록 시각이 마지막 발송 시각으로 밀려 고른 날보다 늦어질 수 있다(달 경계면 정산 달이 바뀐다). 상자별 기록은 필요해지면 그때.
@@ -151,7 +151,7 @@
     - 크론 흐름은 순수 모듈 `@sellery/myr-core/ebut-run`(가짜 이벗 응답으로 vitest — 바인허브 `Http::fake` 와 같은 방식 · 가짜 서버 없음) · 서버 연결 `server/fulfillment`.
     - 송장 수집 실패 상자 문구는 시안이 없어 발주 실패 모양을 따랐다.
     - **이벗 연동을 켤 때(작업 순서 8) 확인할 것(리뷰 2026-12-04 · 0077 부터 있던 흐름 · 바인허브 `OrderStatusToPreparing` 도 같다)** — 이벗이 등록에 성공했는데 바로 뒤 배송준비중 전환(DB)이 실패하거나 응답이 시간 초과되면, 같은 실행 안 · 다음 11시에 같은 줄을 다시 등록한다. ① 이벗이 같은 주문번호(줄 id)를 거절하는지 · 등록된 줄을 고칠 수 있는지 ② 크론이 동시에 두 번 돌 때(바인허브는 `lockForUpdate` 로 막는다 · MYR 은 잠금 없음). 거절하지 않으면 "보내기 전 시도 · 내용 기록 → 다시 보낼 때 이벗 조회 먼저"를 더한다(2026-12-04 결정 — 지금은 바인허브와 같은 수준으로 둔다).
-- 없어지는 것: ~~샵 `/api/ops/ship` · `/api/ops/deliver` · 스크립트 발송 명령~~(0134 에서 지움) · 남은 `myr-ops.mjs`(`prepare` · `claims` …)와 `.env.example` 의 `MYR_SHOP_URL` 은 교환 · 환불 단계에서.
+- 없어지는 것: ~~샵 `/api/ops/ship` · `/api/ops/deliver` · 스크립트 발송 명령~~(0134 에서 지움) · ~~남은 `myr-ops.mjs`(`prepare` · `claims` …)와 `.env.example` 의 `MYR_SHOP_URL` 은 교환 · 환불 단계에서~~ → 0144 에서 지웠다(§6).
 
 ## 5. 문의(screens §7)
 
@@ -208,15 +208,23 @@
     - **환불 실패(2026-12-29 결정)** — 실패할 때마다 `refund_fail_count` +1 · 이유 · 시각(`myr_app_claim_refund_fail`) · 성공하면 0으로(`myr_app_claim_refunded`). 연속 3번(`myr_claim_refund_tries`) 실패면 환불 실패(`myr_claim_refund_failed`) — 샵 크론(`myr_app_claims_refund_due`)이 멈추고 운영 [환불 다시]만.
     - 메시지 한도 300자(`myr_claim_message_max` · 2026-12-29 결정 · 크리에이터 · 운영 같이 · 화면 `CLAIM_MESSAGE_MAX` 는 입력 형식 거울 · 서버 거절 `BAD_MESSAGE` 의 `max`).
     - 운영 처리 기록(`myr_admin_actions` claim): approve(처리 방법) · reject · collected · refund(금액) · refund_fail(이유) · pickup(접수 코드) · pickup_fail(이유 — 대행 승인 직후 · [회수 다시 신청]의 이벗 회수 결과 · `myr_app_claim_pickup_record` 가 `p_admin` 을 받는다) — 운영 콘솔에서 한 것만(크론 결과는 요청 칸에만 · 타임라인은 그 시각에 운영 기록이 있으면 "운영").
-    - 7c 로 남긴 것: 교환 발주(5번 · 재발송 단계는 "교환 발주 대기"로 보인다) · [송장 직접 입력](6번) — 그때까지 `myr-ops.mjs reship-claim` · 샵 `/api/ops/claims` 를 남긴다.
-- 목록: `myr_app_admin_claims(open_only)`(0078) · 단계는 `myr_refund_request_step`.
-- 회수 확인 `myr_app_admin_claim_collected` → 샵이 바로 환불 · 재발송 `myr_app_admin_claim_reship` + 고객 메일 · 환불 다시(크론 10분과 같은 것).
+- **교환 재발송(2026-12-30 · 0144 · 작업 순서 7c — 아래 5 · 6번)** — 교환 발송은 **요청 칸**(`reship_ebut_at` · `reship_failed_at` · `reship_fail_reason` · `reship_delivered_at` + 기존 `reship_courier` · `reship_tracking_no` · `reshipped_at`)에 남긴다. 0원 교환 주문 줄은 만들지 않는다(정산 · 매출 · 환불 계산을 건드리지 않게 · 이벗 줄 번호 = 요청 id).
+    - 교환 발송 상태 `myr_claim_reship_state`(due 발주 예정 · failed 발주 실패 · registered 이벗 발주됨 · shipping 배송 중 — 재발송 단계에만) · 방법 `myr_claim_reship_route`(ebut · manual — 완료 뒤에도 남는다) · 발주할 차례 `myr_claim_reship_pending`(due · failed) · 18시 조회할 것 `myr_claim_reship_ebut_open` · [송장 직접 입력] 허용 `myr_claim_reship_typable`(발주 전이거나 직접 입력한 송장 고치기) · 다음 발주 시각 `myr_prepare_next_run`(평일 11시 — 발주 크론 일정과 같게 · 공휴일은 보지 않는다).
+    - **11시 발주**: 발주 크론이 일반 줄 다음에 `myr_app_claim_reship_begin`(결제 · 11시 마감과 관계없이 · 회수 확인 뒤 또는 회수 없는 재발송 승인 뒤 · **고르는 순간 10분 잠금** `reship_started_at` · `myr_claim_reship_busy` — 잠금 시간은 회수 신청 잠금 `myr_claim_pickup_busy` 와 같은 `myr_ebut_lock_wait`) → 이벗 `ordGbn=2` · 결제일 없음 → 성공 `myr_app_claim_reship_registered`(응답 `ids`) · 3번 실패 `myr_app_claim_reship_fail`(이유 · 다음 평일 11시에 다시 — 주문 실패 기록 `myr_ebut_fails` 에는 넣지 않는다) — 기록이 잠금을 푼다.
+    - **두 번 나가지 않게(2026-12-30)**: 크론이 이벗에 등록하는 사이 [송장 직접 입력]이 들어오면 이벗도 받고 직접 입력도 남아 새 제품이 두 번 나간다 → 잠긴 동안 직접 입력은 `RESHIP_BUSY`(0142 회수 신청 10분 잠금과 같은 방식 · 크론이 겹쳐 돌아도 한 번). 그래도 이벗이 받은 요청을 기록하지 못하면(기록 응답 `ids` 에 없음) 크론이 요청번호를 `CRITICAL` 로그로 남긴다 — 운영이 이벗 관리자에서 확인.
+    - **18시 재발송 운송장 · 배송 완료**: 송장 수집 크론이 `myr_app_claim_reship_sync_candidates` → 이벗 조회 → `myr_app_claim_reship_ship`(새 송장이면 고객 메일 "교환 상품이 출발했어요" · 택배사 '91' 이면 배송 완료) → 끝에 `myr_app_claim_reship_auto_deliver`(발송 10일 `myr_claim_reship_auto_delivered` · 직접 입력 송장도). 배송 완료 = 교환 완료(`reship_delivered_at` → `myr_refund_request_finish`) — 재발송 단계는 `needs_reship and reship_delivered_at is null`(예전엔 송장이 붙으면 완료). 기다리는 날 수는 `myr_auto_deliver_wait`(10일 — 일반 줄 `myr_line_auto_delivered` 도 이 함수 · 결과 불변).
+    - **[송장 직접 입력]**(상세 회색 버튼 · 2026-12-30 결정 — 시안 §8 의 "없앰" 대신 §8-2 예외 버튼대로) — `myr_app_admin_claim_reship(code, courier, tracking, p_admin)`: 이벗 발주 전(발주 예정 · 실패)만 · 이벗 발주 뒤 `EBUT_REGISTERED` · 재발송 차례가 아니면 `NOT_READY` · 같은 송장 `already` · 저장하면 배송 중(바로 완료하지 않는다 — 발송 10일 뒤 자동 완료) · 직접 입력한 송장은 [송장 정정]으로 고친다 · 운영 처리 기록 reship. [배송 완료] 버튼은 없다.
+    - **재고**: 교환 상품도 실제로 하나 더 나간다 — `myr_product_reship_qty`(이벗 상품은 아직 안 나간 교환만 · 재고를 손으로 넣는 상품은 승인된 교환 전부) 를 `myr_product_left` · `myr_product_stock_for_left` 에 더한다. 0144 이전에 끝난 교환도 들어간다 — 예전에 [재고 수정]으로 이미 줄였다면 한 번 더 빠지지만, push 전 운영 DB 교환 · 환불 요청 0건(직접 재고 상품 교환 0건 · 2026-12-30 확인)이라 그대로 간다. 앞으로는 교환 상품을 보낼 때 [재고 수정]으로 따로 줄이지 않는다.
+    - 화면: 지금 상태에 교환 발주 실패 `reship_failed`(빨강 · 교환 탭 · CS 배지 · 홈 칩 · `myr_app_admin_cs_counts.reship_failed` → claims_todo · urgent) · 줄 응답 `reship`(상태 · 방법 · 송장 · 다음 발주 시각) · 상세 `reship_typable` · 요청 응답 `reship` · 물류 칸 "발송 예약 → 이벗 발주됨 → 배송 중 → 배송 완료" · 고객 한 줄(`claimStepText`)은 배송 중 "새 제품이 출발했어요 · 송장" · 완료 "새 제품이 도착했어요" · 처리 내역에 "배송 완료" 줄.
+    - 지운 것: 스크립트 `myr-ops.mjs`(남은 `prepare` · `claims` · `collected` · `reship-claim` · `claim-refund`) · 표 · CSV 출력(`lib/myr-ops-plan.mjs` → 인자 파싱만 `lib/myr-script-args.mjs`) · 샵 `/api/ops/claims` · `/api/ops/prepare` · 공용 `prepareManually` · `adminClaims` · RPC `myr_app_admin_claims` · `.env.example` 의 `MYR_SHOP_URL`.
+- 목록: ~~`myr_app_admin_claims(open_only)`(0078)~~ → 콘솔 `myr_app_admin_claim_list`(0143) · 단계는 `myr_refund_request_step`.
+- 회수 확인 `myr_app_admin_claim_collected` → 바로 환불 · 교환 발송은 크론(0144) · [송장 직접 입력] `myr_app_admin_claim_reship` + 고객 메일 · 환불 다시(크론 10분과 같은 것).
 - 운영 승인 · 반려(2026-11-13 결정 — 기한과 관계없이 언제든): 크리에이터용 `myr_app_claim_decide` 는 `p_user` 가 그 상품의 크리에이터여야 한다.
     - 새로 만들 것: `myr_app_admin_claim_decide(code, decision, resolution, message, actor)` — 판정은 같은 함수(`myr_refund_request_options` · `myr_claim_option_blocked` · `myr_claim_option_deduction` · `myr_claim_resolution_refunds` · `myr_claim_resolution_collects` · 0105)를 부르고, 권한 검사 · `decided_by`(운영 표시)만 다르게. 승인 · 반려 본문을 내부 함수 하나로 빼서 둘이 같이 부르게 하는 쪽이 좋다(같은 상태 전이를 두 번 쓰지 않는다).
     - 고객 메일은 크리에이터 처리와 같은 `notifyClaimDecided` · 바로 환불이면 샵 크론이 환불(아래).
     - ~~요청 표에 "운영이 처리" 표시 칸이 필요한지~~ → 0143 `decided_role` · 크리에이터 콘솔 처리 내역에 보인다.
 - ~~환불 실행은 샵 서버만~~ → 운영 콘솔에도 `TOSS_SECRET_KEY`(2026-12-04 결정 · 열린 결정 10 · 0143 에서 붙임) — [회수 완료] · [환불 다시] · 대행 승인 바로 환불이 같은 `refundItems` 를 부른다.
-- 없어지는 것: `myr-ops.mjs` 의 `claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims`.
+- ~~없어지는 것: `myr-ops.mjs` 의 `claims` · `collected` · `reship-claim` · `claim-refund` · 샵 `/api/ops/claims`~~ → 0144 에서 지웠다.
 - **만들어야 할 것 — 처리 방법 · 이벗 회수 · 교환 발주(2026-11-26 · UI 는 screens §8 에 먼저 반영 · myr.md E4)**. 처리 방법이 흐름을 정한다 — 회수가 필요하면 회수 → [회수 완료(운영 확인)] → 환불/교환 발송, 회수 없는 재발송은 승인과 동시에 교환 발송(운영 할 일 없음), 회수 없는 환불은 샵 크론이 바로 환불. 흐름은 바인허브와 같다(`weglow-biz/vyneherb` 확인 — 아래 "바인허브" 칸). 지금 MYR 은 회수 신청 · 교환 재발송을 운영이 손으로 한다.
     0. **운영 대행 승인(`myr_app_admin_claim_decide` · 위)과 선택지 응답** — 콘솔 승인 창은 크리에이터 콘솔과 같은 서버 선택지를 받는다: 요청 응답에 처리 방법마다 이름 · 설명 · 회수 필요(`myr_claim_resolution_collects`) · 환불 여부(`myr_claim_resolution_refunds`) · 돌려줄 금액(`refundQuote` · 차감 `myr_claim_option_deduction` · 막힘 `myr_claim_option_blocked`)을 싣는다. 콘솔은 판정을 다시 쓰지 않는다(목도 요청마다 이 값을 들고 있다 · check-boundaries (h)).
         - 승인 뒤 갈 곳도 같은 값으로: 회수 필요 → 1번(회수 신청) · 회수 없는 재발송 → 5번(승인 때 교환 주문 줄) · 회수 없는 환불 → 지금처럼 샵 크론 환불(`retryClaimRefunds`).
@@ -236,13 +244,14 @@
         - 확인한 것(2026-11-26): 이벗 `exprtbstatus` 응답에 회수 도착 코드가 오는지는 MYR · 바인허브 코드 · 문서에 근거 없음 · 셀러리 스마트택배 키(Vercel `sellery-shop` `SWEETTRACKER_API_KEY`)는 **종료된 키**(code 101 "키 정보를 찾을수 없습니다") — 셀러리 택배 자동 추적(0049)도 지금 동작하지 않을 가능성이 높다(셀러리 쪽 확인 필요).
         - 나중에 자동으로 바꾸려면: 이벗이 도착 상태를 주는지 확인하거나 스마트택배 키를 갱신해 회수 운송장을 추적(택배사 배송 완료 = 물류센터 도착 · 셀러리 `packages/db/src/tracking/sweettracker.ts` 를 `@sellery/myr-core` 로 복사) — 그때 콘솔 "이벗 처리 · 회수" 단계에 "물류센터 도착(자동)"을 더한다.
     5. **교환 발주 — 결제 없이 이벗이 자동 발송 · 송장도 자동(2026-11-26 결정)**
+        - **진행(2026-12-30 · 0144 · 7c)** — 위 "교환 재발송" 절. 교환 주문 줄 대신 요청 칸에 남긴다(아래 "교환 주문 줄 만들기"는 설계 때 기록).
         - **교환 주문 줄 만들기**: [회수 완료(운영 확인)] 때 교환이면(회수 없는 "새 제품 재발송" · "교환으로 전환"이면 승인 때) 원 주문 줄을 가리키는 교환 주문 줄을 만든다 — 상품 · 옵션 · 수량은 원 줄 그대로 · **금액 0 · 결제 없음** · 정산 · 매출 · 재고 계산에서 뺄지 넣을지 정한다(재고는 실제로 하나 더 나가므로 넣는 쪽이 맞다). 바인허브는 교환용 하위 주문(`origin_id`)에 줄을 만든다.
         - **11시 발주**: 발주 크론(`runEbutPrepare`)이 교환 주문 줄을 **결제 · 11시 마감 기준과 관계없이** 이벗 `ordercreatem` 에 **`ordGbn=2`**(교환)로 등록 → 줄 배송준비중(바인허브 `OrderStatusToPreparing` — `origin_id` 있으면 `ordGbn` 2 · 교환 주문은 결제와 관계없이 처리). 실패 3번 재시도 · 실패 기록은 일반 발주와 같은 곳(§4 이벗 발주 실패).
         - **18시 재발송 운송장 · 배송 완료로 교환 완료(2026-11-26 결정)**: 송장 수집 크론(`runEbutShipSync`)이 일반 줄과 똑같이 송장을 받아 교환 주문 줄에 붙이고 배송중 → 고객 메일 "교환 상품이 출발했어요"(지금 `notifyClaimReshipped` 문구) · 요청에 재발송 운송장 기록. **요청 완료는 새 제품 배송 완료** — 같은 크론의 택배사 `exprStatus` '91' 또는 발송 10일(0118 `myr_line_auto_delivered`)로 교환 주문 줄이 배송 완료되면 요청도 완료(바인허브도 교환 상품 배송 완료 뒤 [교환 완료]) — 예전 "송장이 붙으면 완료"를 바꿈.
         - 바인허브는 교환 상품이 배송 완료된 뒤 운영이 [교환 완료]를 누른다 — MYR 은 배송 완료가 찍히면 자동 완료(운영 손 없음).
         - 콘솔: 재발송 · 자동 발송(단계) 상세 "교환 발송" 칸(교환 주문 · 이벗 발주 예정/배송준비중 · 송장) · 목록 "11월 18일(수) 오전 11시 교환 발송" / "이벗 발주됨 · 송장 대기"(screens §8).
         - 회수 없는 재발송(파손 · 누액 "새 제품 재발송" · "교환으로 전환")은 **승인 때** 교환 주문 줄을 만든다 — 회수 확인 단계가 없다.
-    6. **[송장 직접 입력](예외)** — 이벗이 아닌 곳에서 보낸 교환 · 이벗 재발송 예약을 취소하고 송장 저장 · 고객 메일(지금 `myr_app_admin_claim_reship` 을 예외 경로로) · 완료는 그 송장의 배송 완료(택배 조회 또는 운영 확인 — 정할 것).
+    6. **[송장 직접 입력](예외)** — 이벗이 아닌 곳에서 보낸 교환 · 이벗 재발송 예약을 취소하고 송장 저장 · 고객 메일(지금 `myr_app_admin_claim_reship` 을 예외 경로로) · ~~완료는 그 송장의 배송 완료(택배 조회 또는 운영 확인 — 정할 것)~~ → **발송 10일 뒤 자동 완료(2026-12-30 결정 · 0144)**.
     7. **건수 · 판정** — 회수 신청 실패 수(홈 빨강 칩 · CS 배지 빨강) · 재발송 · 자동 발송(단계)은 운영 할 일에서 뺀다 · 이름 붙은 DB 함수로(백엔드 원칙 1 · pgTAP `_rules` · check-boundaries (h)).
     9. **고객 문의 답변은 한 번(2026-11-27)** — 지금 `myr_app_cs_reply`(0063)는 종료(CLOSED)만 거절하고 답변 완료(ANSWERED) 뒤에도 크리에이터 · 운영 답변을 받아 고객 메일이 또 나간다. 크리에이터 콘솔은 화면에서만 한 번으로 막는다 → 답변 완료 뒤 seller · admin 답변을 거절하는 규칙(거절 코드 예: `ALREADY_ANSWERED` · pgTAP)을 넣는다. 운영 콘솔은 답변 대기 문의에만 대행 답변 · [종료] 버튼은 시안에서 없앴다(서버 `myr_app_cs_close` 는 남아 있음 · 부르는 곳 없음).
     8. **크리에이터 콘솔** — 요청 상세에 회수 상태(이벗 회수 접수 · 회수 운송장)와 교환 발송(발주 예정 · 송장)을 보여 줄지 · 운영 대행 처리 표시("운영팀이 처리")는 위 "운영 승인 · 반려"와 같이.

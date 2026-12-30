@@ -303,8 +303,8 @@ const MYR_MIRROR_RULES = [
   },
   // 0143 운영 콘솔 교환 · 환불 — pgTAP 표의 같은 판정과 짝
   {
-    re: /\b(?:claimCollect|pickupFailed|refundFailed|inquiryWaiting|claimWaiting|late)\b\s*\+\s*[\w.]*\b(?:claimCollect|pickupFailed|refundFailed|inquiryWaiting|claimWaiting|late)\b/,
-    why: "CS 배지 합계 · 빨강을 화면에서 더함 — 서버 값 claimsTodo · inquiriesTodo · todo · urgent(myr_app_admin_cs_counts · 0143)를 쓴다",
+    re: /\b(?:claimCollect|pickupFailed|refundFailed|reshipFailed|inquiryWaiting|claimWaiting|late)\b\s*\+\s*[\w.]*\b(?:claimCollect|pickupFailed|refundFailed|reshipFailed|inquiryWaiting|claimWaiting|late)\b/,
+    why: "CS 배지 합계 · 빨강을 화면에서 더함 — 서버 값 claimsTodo · inquiriesTodo · todo · urgent(myr_app_admin_cs_counts · 0143 · 0144)를 쓴다",
   },
   {
     re: /\w*[cC]ollect\w*\s*-\s*[\w.]*[cC]ollect_?[rR](?:efund|eship)\b|[cC]ollect_?[rR](?:efund|eship)\b\s*-/,
@@ -318,6 +318,12 @@ const MYR_MIRROR_RULES = [
     re: /['"]tracking['"][^\n]*(\|\||,)[^\n]*['"]manual['"]|['"]manual['"][^\n]*(\|\||,)[^\n]*['"]tracking['"]/,
     why: "[회수 완료]를 누를 수 있나(회수 운송장 · 직접 회수)를 TS 에서 조합 — 서버 값 phase collect(myr_claim_collect_ready · myr_admin_claim_phase · 0143)를 쓴다",
     allow: ["packages/myr-core/src/claim-rules.ts"], // ClaimPickupState · PICKUP_STATES — 서버가 보내는 값의 형식(타입 가드)
+  },
+  // 0144 교환 재발송 — pgTAP 표의 같은 판정과 짝
+  {
+    // 이벗 발주 · 발주 실패 칸의 참/거짓으로 발송 상태를 만들지 않는다(`??` 대신 보여 주기 · 값 넘기기는 괜찮다)
+    re: /\breship(?:_|\??\.)?(?:[eE]but_?[aA]t|[fF]ailed_?[aA]t)\b\s*(?:[!=]==?\s*(?:null|undefined)|\?(?![?.])|&&|\|\|)|(?:!|&&|\|\||\bif\s*\()\s*[\w.?]*\breship(?:_|\??\.)?(?:[eE]but_?[aA]t|[fF]ailed_?[aA]t)\b/,
+    why: "교환 발송 상태(발주 예정 · 발주 실패 · 이벗 발주됨)를 TS 에서 칸으로 판정 — 서버 값 reship.state · reship.route(myr_claim_reship_state · myr_claim_reship_route · 0144)를 쓴다",
   },
   // 0142 교환 · 환불 이벗 회수 — pgTAP 표의 같은 판정과 짝
   {

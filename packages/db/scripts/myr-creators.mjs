@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { parseArgs } from "./lib/myr-ops-plan.mjs";
+import { parseArgs } from "./lib/myr-script-args.mjs";
 import { normHandle } from "./lib/myr-products-plan.mjs";
 import { formatCreatorsTable, generatePassword, inviteRedirect, normEmail, passwordProblem } from "./lib/myr-creators-plan.mjs";
 
