@@ -1,7 +1,7 @@
 /** 환불 순수 규칙 — 입력 검증 · 화면 판정 · RPC 파서 · 토스 Idempotency-Key (테스트 src/test/refund-rules.test.ts). docs/myr.md §6.3. */
 import { ORDER_CODE_RE } from './checkout-rules';
 import { QTY_INT_MAX } from './constants';
-import { cleanMultiline, cleanText, sliceChars } from './text';
+import { charLength, cleanMultiline, cleanText, sliceChars } from './text';
 import type { OrderItem, OrderView } from './order-view';
 
 /** note = 제품별 상세 내용(선택 · 크리에이터에게 전달 · 0067 줄 refund_reason 에 "사유 — 상세") · photos = 올린 사진 경로(0068 · 줄당 3장) — 금액·Idempotency-Key 에는 쓰지 않는다 */
@@ -10,8 +10,18 @@ export const UUID_RE = /^[0-9a-f-]{36}$/;
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 export const REFUND_REASONS = ['단순 변심', '주문 실수', '배송 지연', '상품 불량·파손', '기타'] as const;
+/** 환불 사유 한도(입력 형식 — 서버 myr_refund_reason_max · 0145: 환불 기록 myr_app_refund_record 가 자르는 길이 · 예외 환불 거절 BAD_REASON 의 max) */
 export const REASON_MAX = 200;
 export const REFUND_NOTE_MAX = 300;
+
+/** 운영 예외 환불 사유(0145 · 입력 형식 규칙 — 서버 myr_app_admin_order_refund_check 가 최종 판정 · 한도는 서버 myr_refund_reason_max 와 같은 REASON_MAX).
+ *  한 줄로 정리한다 — 토스 취소 사유 · 고객 · 크리에이터 환불 메일에 그대로 실린다 */
+export function parseExceptionRefundReason(v: unknown): { ok: true; reason: string } | { ok: false; code: 'REASON_REQUIRED' | 'BAD_REASON' } {
+	const reason = cleanText(v);
+	if (!reason) return { ok: false, code: 'REASON_REQUIRED' };
+	if (charLength(reason) > REASON_MAX) return { ok: false, code: 'BAD_REASON' };
+	return { ok: true, reason };
+}
 
 /* ---- 사진(0068) — 버킷 myr-refunds · 경로 <order id>/<item id>/<uuid>.<ext> ---- */
 export const REFUND_PHOTO_MAX = 3;

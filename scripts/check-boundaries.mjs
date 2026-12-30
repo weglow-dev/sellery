@@ -319,6 +319,16 @@ const MYR_MIRROR_RULES = [
     why: "[회수 완료]를 누를 수 있나(회수 운송장 · 직접 회수)를 TS 에서 조합 — 서버 값 phase collect(myr_claim_collect_ready · myr_admin_claim_phase · 0143)를 쓴다",
     allow: ["packages/myr-core/src/claim-rules.ts"], // ClaimPickupState · PICKUP_STATES — 서버가 보내는 값의 형식(타입 가드)
   },
+  // 0145 예외 환불 — 버튼 · 금액은 서버 값(refund.state · refund.amount)
+  {
+    re: /\.reduce\([^\n]*\.(?:leftAmount|left_amount)\b|\b(?:leftAmount|left_amount)\b\s*\+\s*[\w.]*\b(?:shippingFee|shipping_fee)\b/,
+    why: "예외 환불 금액을 남은 줄 금액으로 다시 계산 — 서버 값 refund.amount(myr_app_admin_order · 실제 환불과 같은 myr_app_refund_precheck · 0145)를 쓴다",
+  },
+  {
+    // 이벗에 발주됐고 아직 안 나간 줄 수 — 줄 상태(배송 준비 중)와 이벗 발주 칸으로 화면에서 세지 않는다
+    re: /\.filter\([^\n]*(?:ebut|Ebut)[^\n]*['"]PREPARING['"]|\.filter\([^\n]*['"]PREPARING['"][^\n]*(?:ebut|Ebut)/,
+    why: "이벗에 발주된 줄 수를 화면에서 다시 셈 — 서버 값 refund.ebut_waiting(myr_order_ebut_waiting · 0145)을 쓴다",
+  },
   // 0144 교환 재발송 — pgTAP 표의 같은 판정과 짝
   {
     // 이벗 발주 · 발주 실패 칸의 참/거짓으로 발송 상태를 만들지 않는다(`??` 대신 보여 주기 · 값 넘기기는 괜찮다)

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	/** 주문 동작 창을 여는 곳 — 주문 상세 화면에 <OrderModals v={…} /> 하나.
-	 *  ship = 송장 입력(운영이 직접) · fix = 송장 정정 · delivered = 배송 완료 기록. 예외 환불은 교환 · 환불 단계에서 */
-	export type OrderModalKind = 'ship' | 'fix' | 'delivered';
+	 *  ship = 송장 입력(운영이 직접) · fix = 송장 정정 · delivered = 배송 완료 기록 · refund = 예외 환불(0145) */
+	export type OrderModalKind = 'ship' | 'fix' | 'delivered' | 'refund';
 	class OrderModal {
 		open = $state<OrderModalKind | null>(null);
 		show(kind: OrderModalKind) {
@@ -18,13 +18,14 @@
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { COURIERS } from '@sellery/myr-core/ship-rules';
-	import { deliverFailText, kstToday, type OrderDetailView } from '$lib/order-view';
+	import { charLength, cleanText } from '@sellery/myr-core/text';
+	import { deliverFailText, exceptionRefundFailText, exceptionRefundToast, kstToday, type OrderDetailView } from '$lib/order-view';
 	import { app } from '$lib/state.svelte';
 	import { INPUT } from '$lib/ui';
 	import Field from './Field.svelte';
 	import Modal from './Modal.svelte';
 
-	/** 주문 동작 창(§6-2 · §6-4 · 시안 2026-11-26) — 송장 입력/정정(택배사 고르기 + 운송장) · 배송 완료(실제 배송일 · 자동으로 끝나지 않는 주문만).
+	/** 주문 동작 창(§6-2 · §6-4 · 시안 2026-11-26) — 송장 입력/정정(택배사 고르기 + 운송장) · 배송 완료(실제 배송일 · 자동으로 끝나지 않는 주문만) · 예외 환불(사유 · 0145).
 	 *  서버(0134 /api/orders/[code]/ship · /deliver)가 허용 · 형식 · 날짜를 최종 판정 — 거절이면 창 안에 문구를 보여 주고 닫지 않는다. 성공하면 상세를 다시 읽는다 */
 	let { v }: { v: OrderDetailView } = $props();
 	const m = $derived(orderModal.open);
@@ -43,6 +44,9 @@
 	let carrier = $state<string>(COURIERS[0]);
 	let tracking = $state('');
 	let date = $state('');
+	let reason = $state('');
+	// 사유 글자 수 — 서버로 갈 한 줄 기준(입력 형식 규칙 · 최종 판정은 서버 parseExceptionRefundReason · myr_app_admin_order_refund_check)
+	const reasonLen = $derived(charLength(cleanText(reason)));
 
 	$effect(() => {
 		if (!m) return;
@@ -50,6 +54,7 @@
 			carrier = COURIERS[0];
 			tracking = '';
 			date = kstToday();
+			reason = '';
 			if (m === 'fix') choose(0);
 		});
 	});
@@ -76,6 +81,11 @@
 		const r = await post('deliver', { date });
 		if (!r.ok) return deliverFailText(r);
 		await finish(r.already ? '이미 배송 완료로 기록된 주문이에요' : `${v.title}을 배송 완료로 기록했어요`);
+	}
+	async function saveRefund(): Promise<string | void> {
+		const r = (await post('refund', { reason })) as { ok: boolean; already?: boolean; amount?: number; ebutWaiting?: number; code?: string; message?: string; max?: number };
+		if (!r.ok) return r.message ?? exceptionRefundFailText(r);
+		await finish(exceptionRefundToast(v.title, { already: !!r.already, amount: r.amount ?? 0, ebutWaiting: r.ebutWaiting ?? 0 }));
 	}
 	const close = () => orderModal.close();
 </script>
@@ -134,5 +144,26 @@
 			<li class="flex gap-2"><span class="shrink-0 text-white/40" aria-hidden="true">•</span>택배사가 배송 완료를 알려 주거나 발송 10일이 지나면 자동으로 배송 완료돼요</li>
 			<li class="flex gap-2"><span class="shrink-0 text-white/40" aria-hidden="true">•</span>배송 완료 예외처럼 자동으로 끝나지 않는 주문만 택배 조회 후 기록해 주세요</li>
 		</ul>
+	</Modal>
+{:else if m === 'refund' && v.exceptionRefund}
+	<!-- 예외 환불(시안 §6-2) — 사유 필수 · 빨간 안내 · 한 번 더 확인(금액은 서버 refund.amount — 실제 환불과 같은 precheck) · 이벗 발주 안내(시안에 없음 · 2026-12-30) -->
+	<Modal
+		title="예외 환불"
+		desc="{v.title} · {v.recipient[0].masked}"
+		ok="환불"
+		info="교환 · 환불 요청 없이 운영이 바로 환불해요"
+		infoTone="red"
+		sure="정말 환불하기"
+		sureInfo={v.exceptionRefund.amountText ? `정말 환불할까요? 결제 수단으로 ${v.exceptionRefund.amountText}이 바로 환불돼요` : '정말 환불할까요? 결제 수단으로 바로 환불돼요'}
+		danger
+		disabled={reasonLen < 1 || reasonLen > v.exceptionRefund.reasonMax}
+		onclose={close}
+		onok={saveRefund}
+	>
+		<Field label="환불 사유" count="{reasonLen} / {v.exceptionRefund.reasonMax}" hint="고객 환불 메일과 크리에이터 환불 메일에도 이 사유가 그대로 보여요" hintRed={reasonLen > v.exceptionRefund.reasonMax}>
+			<textarea bind:value={reason} rows="3" class="{INPUT} h-auto resize-none py-3 leading-[1.5]" placeholder="고객에게 보여도 되는 말로 적어 주세요"></textarea>
+		</Field>
+		<!-- 이벗에 이미 발주된 줄이 있을 때만(서버 refund.ebut_waiting) — 환불해도 이벗 주문은 그대로라 운영이 이벗 관리자에서 취소한다 -->
+		{#if v.exceptionRefund.ebutNote}<p class="rounded-xl bg-accent/8 px-3.5 py-3 text-[13px] leading-[1.55] font-semibold text-[#ff9a66]">{v.exceptionRefund.ebutNote}</p>{/if}
 	</Modal>
 {/if}

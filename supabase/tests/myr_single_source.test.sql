@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(362);
+select plan(366);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -528,6 +528,11 @@ insert into _rules (label, pat, allowed) values
   ('교환 발주 실패 상태(운영 콘솔 상태 하나)',              $p$myr_claim_reship_state\([^)]*\)\s*=\s*'failed'$p$,                   '{myr_admin_claim_phase}'),
   ('교환 발주 잠금(잠금 시간 안에 시작한 발주)',          $p$reship_started_at\s*(<|>)$p$,                                          '{myr_claim_reship_busy}'),
   ('이벗 호출 잠금 시간(10분 — 회수 신청 · 교환 발주)',    $p$interval\s+'10 minutes'$p$,                                           '{myr_ebut_lock_wait}'),
+  -- 0145 예외 환불
+  ('주문에 남은 수량이 있나(예외 환불 대상)',              $p$myr_order_left_qty\([^)]*\)\s*(<|>)\s*[01]\M$p$,                       '{myr_admin_order_refund_state}'),
+  ('주문에 진행 중인 교환 · 환불 요청이 있나(예외 환불 잠금)', $p$myr_order_claim_status\([^)]*\)\s+is\s+(not\s+)?null$p$,            '{myr_admin_order_refund_state}'),
+  ('환불 사유 한도(200자)를 숫자로 다시 쓰지 않는다 — myr_refund_reason_max', $p$(left\(coalesce\(p_reason,\s*''\)|char_length\(v_reason\))\s*(,|>)\s*\d+$p$, '{}'),
+  ('이벗에 발주됐고 아직 안 나간 줄(발주됨 + 배송 준비 중) — 예외 환불 안내', $p$myr_line_ebut\(\w+\)\s+and\s+public\.myr_line_preparing$p$, '{myr_order_ebut_waiting}'),
   -- 0143 운영 콘솔 교환 · 환불
   ('운송장 없이 회수 완료할 수 있나(회수 신청 실패 · 운송장 대기)', $p$myr_claim_pickup_state\([^)]*\)\s+in\s*\(\s*'requested'$p$,           '{myr_claim_collect_mode}'),
   ('환불 실패(연속 실패가 한도 이상)',                    $p$refund_fail_count\s*>=$p$,                                                        '{myr_claim_refund_failed}'),
@@ -555,7 +560,7 @@ insert into _rules (label, pat, allowed) values
   ('이벗 실패 이유(앞뒤 공백 · 300자)',               $p$left\(nullif\(btrim\(coalesce\(p_reason$p$,                                         '{myr_ebut_fail_reason}'),
   ('이벗 실패 시도 수(1~10 · 없으면 3)',              $p$least\(greatest\(coalesce\(p_tries$p$,                                               '{myr_ebut_fail_tries}'),
   ('송장 수집이 그 시각 뒤에 조회에 성공했나',         $p$ebut_checked_at\s*>$p$,                                                                '{myr_line_ebut_checked_since}'),
-  ('이벗 송장 수집 실패가 남은 줄(배송준비중 + 배송 일)', $p$myr_ship_status_preparing\(\w+\.ship_status\),\s*false\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_ebut_fail_line_open}'),
+  ('배송 준비 중인 줄(배송준비중 + 배송 일) — 이벗 송장 수집 실패가 남은 줄 · 이벗에 발주되고 안 나간 줄이 같이(0145)', $p$myr_ship_status_preparing\(\w+\.ship_status\),\s*false\)\s+and\s+public\.myr_line_ship_work$p$, '{myr_line_preparing}'),
   -- 0137 운영 콘솔 크리에이터 정지 · 복구
   ('운영 사유 한도(있음 · 300자 — 다시 입력 요청 · 정지)', $p$char_length\((btrim\()?\w*note\)?\)\s*(>|<=)\s*300$p$,                       '{myr_admin_note_ok}'),
   ('정지 안내(가장 최근 정지 · 복구 기록이 정지일 때)', $p$action\s+in\s*\(\s*'stop'\s*,\s*'restore'\s*\)$p$,                                  '{myr_admin_creator_stop_info}'),

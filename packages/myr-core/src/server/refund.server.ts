@@ -7,7 +7,7 @@
  *   · 토스 ALREADY_CANCELED_PAYMENT(전액 이미 취소) 는 취소 성공으로 보고 기록한다.
  *   · 교환·환불 요청(0078)에서 나가는 환불은 deduction(왕복 배송비) · tag(요청 코드)를 준다 — 금액은 `refundQuote` 한 번으로 정해 토스 · record · 메일이 같은 값을 쓴다(화면 예상 금액도 같은 함수).
  */
-import { parsePrecheckResult, parseRecordResult, quoteFromPrecheck, refundIdempotencyKey, type PrecheckOk, type RefundLine, type RefundQuote } from '../refund-rules';
+import { parsePrecheckResult, parseRecordResult, quoteFromPrecheck, REASON_MAX, refundIdempotencyKey, type PrecheckOk, type RefundLine, type RefundQuote } from '../refund-rules';
 import { admin } from './admin.server';
 import { logPaymentEvent } from './payment-events.server';
 import { notifyOrderRefunded } from './mail-events.server';
@@ -65,7 +65,8 @@ export async function refundItems(input: {
 	const { pre } = q;
 	const { amount, deduction } = q.quote;
 
-	const reason = (input.reason || (input.actor === 'customer' ? '고객 요청' : `${input.actor} 환불`)).slice(0, 200);
+	// 사유 한도 = REASON_MAX(서버 myr_refund_reason_max · 0145 — 환불 기록이 같은 길이로 자른다)
+	const reason = (input.reason || (input.actor === 'customer' ? '고객 요청' : `${input.actor} 환불`)).slice(0, REASON_MAX);
 	// 제품별 상세(0067) — record 가 줄 refund_reason 에 남기고, 셀러 메일에도 싣는다
 	const noteById = new Map(input.items.filter((l) => l.note).map((l) => [l.item_id, l.note as string]));
 	const photosById = new Map(input.items.filter((l) => l.photos?.length).map((l) => [l.item_id, l.photos as string[]]));
