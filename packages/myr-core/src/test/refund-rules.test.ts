@@ -6,6 +6,7 @@ import {
 	customerRefundableItems,
 	isRefundPhotoPath,
 	parseCancelBody,
+	parseExceptionRefundReason,
 	parsePrecheckResult,
 	parseRecordResult,
 	parseRefundQuote,
@@ -302,5 +303,17 @@ describe('RPC 파서 · 문구', () => {
 		expect(refundMessage('DEDUCTION_TOO_BIG')).toBe('차감 금액이 환불 금액보다 커요');
 		expect(refundMessage('SHIPPED')).toContain('출고 준비');
 		expect(refundMessage('ZZZ', '토스 메시지')).toBe('토스 메시지');
+	});
+});
+
+describe('운영 예외 환불 사유(0145 · 입력 형식 — 서버 myr_refund_reason_max 200자)', () => {
+	it('필수 · 한 줄로 정리', () => {
+		expect(parseExceptionRefundReason('  ')).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+		expect(parseExceptionRefundReason(null)).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+		expect(parseExceptionRefundReason(' 택배\n 분실 ')).toEqual({ ok: true, reason: '택배 분실' });
+	});
+	it('200자까지', () => {
+		expect(parseExceptionRefundReason('가'.repeat(200))).toEqual({ ok: true, reason: '가'.repeat(200) });
+		expect(parseExceptionRefundReason('가'.repeat(201))).toEqual({ ok: false, code: 'BAD_REASON' });
 	});
 });

@@ -5,6 +5,7 @@
  * 송장 상자 묶기는 고객 주문 화면과 같은 공용 `shipBoxes`(줄 JSON 도 같은 myr_order_item_json).
  */
 import { displayCode, itemFromJson, shipBoxes, type OrderItem } from '@sellery/myr-core/order-view';
+import { REASON_MAX, refundMessage } from '@sellery/myr-core/refund-rules';
 import { won } from './format';
 import { kstStamp, thumbOf } from './product-view';
 import type { Chip, LogEntry, Tone } from './mock/types';
@@ -19,7 +20,7 @@ export const DEFAULT_ORDER_TAB: OrderTab = 'paid';
 export type AdminOrderConsole = {
 	/** null = 입금 기한이 지나 취소된 주문(전체 탭에만) */
 	tab: StatusTab | null;
-	/** 버튼 — 4-1b 쓰기 RPC 허용도 같은 함수(myr_admin_order_can) */
+	/** 버튼 — 4-1b 쓰기 RPC 허용도 같은 함수(myr_admin_order_can) · refund = 예외 환불(0145 · 상태 ok) */
 	can: { ship: boolean; fix_ship: boolean; deliver: boolean };
 	overdue: boolean;
 	/** 배송 완료 예외 줄의 가장 오래된 발송 날 수(myr_days_since) */
@@ -70,7 +71,7 @@ export type AdminOrderLog = {
 	at: string;
 	by: 'auto' | 'operator';
 	action: string;
-	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string; before?: string; before_courier?: string; delivered_at?: string; tries?: number };
+	detail: { due?: string; method?: string; amount?: number; lines?: number; courier?: string | null; tracking_no?: string; ebut?: boolean; code?: string; kind?: string; qty?: number; reason?: string; before?: string; before_courier?: string; delivered_at?: string; tries?: number; /** 예외 환불 때 이벗에 발주돼 있던 줄 수(0145 · 있을 때만) */ ebut_waiting?: number };
 };
 /** 상세 줄 — 고객 화면과 같은 줄(OrderItem) + 운영 칸 */
 export type AdminOrderLine = OrderItem & { refundAmount: number; hasRefund: boolean; sellerId: string; ebut: boolean; overdue: boolean; /** 배송 중인 대상 줄(0134 myr_line_in_transit) — 정정 창 고칠 상자 */ inTransit: boolean };
@@ -84,7 +85,10 @@ export type AdminOrderDetail = {
 	claims: AdminOrderClaim[];
 	log: AdminOrderLog[];
 	ebut_fail: AdminEbutFail | null;
+	/** 0145 예외 환불 — 대상이 아니면 null(입금 대기 · 취소 · 환불 끝) · claim = 진행 중인 교환 · 환불 요청이 있어 잠김(그 요청 코드) · amount = 바로 환불될 금액(실제 환불과 같은 precheck) */
+	refund: AdminOrderRefund | null;
 };
+export type AdminOrderRefund = { state: 'ok' | 'claim'; claim: string | null; amount: number | null; reason_max: number; /** 이벗에 발주됐고 아직 안 나간 줄 수(myr_order_ebut_waiting) — 환불해도 이벗 주문은 그대로 */ ebut_waiting?: number };
 
 /** 서버 줄 JSON → 상세 줄(공용 itemFromJson + 운영 칸) */
 export function lineFromJson(v: unknown): AdminOrderLine | null {
@@ -253,7 +257,19 @@ export function detailView(d: AdminOrderDetail) {
 				}
 			: null,
 		log: orderLogView(d.log),
-		actions
+		actions,
+		/** [예외 환불](0145 · 시안 §6-2 빨강 옅게) — 서버 refund 그대로. 잠겼으면(진행 중인 교환 · 환불 요청) 버튼을 잠그고 그 요청으로 가는 링크 */
+		exceptionRefund: d.refund
+			? {
+					locked: d.refund.state === 'claim',
+					claim: d.refund.claim,
+					claimHref: d.refund.claim ? `/cs/${encodeURIComponent(d.refund.claim)}` : null,
+					amountText: d.refund.amount !== null ? won(d.refund.amount) : null,
+					/** 이벗에 이미 발주된 줄이 있으면 창에 보여 줄 안내(없으면 null) — 줄 수는 서버 refund.ebut_waiting */
+					ebutNote: exceptionRefundEbutNote(d.refund.ebut_waiting ?? 0),
+					reasonMax: d.refund.reason_max || REASON_MAX
+				}
+			: null
 	};
 }
 
@@ -288,6 +304,8 @@ export function orderLogText(e: Pick<AdminOrderLog, 'action' | 'detail'>): strin
 			return `송장 정정 · ${d.before_courier && d.before_courier !== d.courier ? `${d.before_courier} ` : ''}${d.before ?? ''} → ${d.courier && d.before_courier !== d.courier ? `${d.courier} ` : ''}${d.tracking_no ?? ''}`;
 		case 'deliver':
 			return `배송 완료 기록 (${kstDay(d.delivered_at)})`;
+		case 'exception_refund':
+			return ['예외 환불', won(d.amount ?? 0), d.reason ?? null, (d.ebut_waiting ?? 0) > 0 ? `이벗 발주된 줄 ${d.ebut_waiting}건` : null].filter(Boolean).join(' · ');
 		default:
 			return e.action;
 	}
@@ -305,6 +323,26 @@ export function deliverFailText(r: { code?: string; message?: string; shippedAt?
 	if (r.code === 'BAD_DATE' && r.shippedAt) return `배송일은 발송일(${kstDay(r.shippedAt)}) 이후 · 오늘 이전이어야 해요`;
 	return r.message ?? '잠시 후 다시 시도해주세요';
 }
+
+/** 예외 환불 거절 문구(0145 /api/orders/[code]/refund) — 확인 RPC 거절은 운영 문구 · 환불 함수 거절(토스 · 금액)은 refund-rules 문구 */
+const EXCEPTION_REFUND_FAIL: Record<string, string> = {
+	NOT_FOUND: '주문을 찾을 수 없어요',
+	REASON_REQUIRED: '환불 사유를 적어 주세요',
+	CLAIM_OPEN: '진행 중인 교환 · 환불 요청이 있어요 — 교환 · 환불 화면에서 먼저 처리해 주세요',
+	WRONG_STATUS: '예외 환불할 수 있는 주문이 아니에요 — 화면을 새로 고쳐 확인해 주세요',
+	NO_SERVICE_KEY: '환불 처리가 아직 설정되지 않았어요',
+	DB_ERROR: '잠시 후 다시 시도해주세요'
+};
+export function exceptionRefundFailText(r: { code?: string; message?: string | null; max?: number }): string {
+	if (r.code === 'BAD_REASON') return `환불 사유는 ${(r.max ?? REASON_MAX).toLocaleString('ko-KR')}자까지 적을 수 있어요`;
+	return (r.code && EXCEPTION_REFUND_FAIL[r.code]) || refundMessage(r.code ?? '', r.message);
+}
+/** 예외 환불 창 안내 — 이벗에 이미 발주된 줄(배송 준비 중)은 환불해도 이벗 주문이 취소되지 않는다(이벗에 주문 취소 API 가 없다 · 0145). 줄 수는 서버가 센다 */
+export const exceptionRefundEbutNote = (n: number): string | null =>
+	n > 0 ? `이벗에 이미 발주된 상품이 ${n}건 있어요 · 환불해도 이벗 주문은 취소되지 않으니 이벗 관리자에서 따로 취소해 주세요` : null;
+/** 예외 환불 성공 알림 — 이벗에 발주된 줄이 있었으면(확인 응답의 환불 직전 값) 할 일을 한 번 더 */
+export const exceptionRefundToast = (title: string, r: { already: boolean; amount: number; ebutWaiting?: number }): string =>
+	r.already ? '이미 환불된 주문이에요' : `${title} · ${won(r.amount)}을 환불했어요${(r.ebutWaiting ?? 0) > 0 ? ` · 이벗 관리자에서 발주 ${r.ebutWaiting}건을 취소해 주세요` : ''}`;
 
 /** 홈 · 메뉴 숫자(0133 myr_app_admin_order_counts) */
 export type AdminOrderCounts = { overdue: number; overdueOldest: number | null; /** 0138 이벗 발주 · 송장 수집 실패 주문 수(홈 "이벗 발주 실패" · 주문 메뉴 배지) */ ebutFail: number };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliverFailText, detailView, kstDay, kstToday, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
+import { deliverFailText, detailView, exceptionRefundEbutNote, exceptionRefundFailText, exceptionRefundToast, kstDay, kstToday, lineFromJson, listView, orderCountsFromJson, orderLogText, orderLogView, statusChip, type AdminOrderConsole, type AdminOrderDetail, type AdminOrderLine, type AdminOrderRow } from '../lib/order-view';
 
 const con = (x: Partial<AdminOrderConsole> = {}): AdminOrderConsole => ({
 	tab: 'paid', can: { ship: true, fix_ship: false, deliver: false }, overdue: false, overdue_days: null, preparing: false, claim: null, partial_refund: false, net: 54000, ebut_fail: null, ...x
@@ -25,6 +25,7 @@ const detail = (r: AdminOrderRow, x: Partial<AdminOrderDetail> = {}): AdminOrder
 	claims: [],
 	log: [],
 	ebut_fail: null,
+	refund: null,
 	...x
 });
 
@@ -231,5 +232,44 @@ describe('이벗 발주 · 송장 수집 실패(0138)', () => {
 		expect(orderLogText({ action: 'ebut_fail', detail: { kind: 'sync', tries: 3 } })).toBe('이벗 송장 수집 실패(3번)');
 		expect(orderCountsFromJson({ overdue: 1, overdue_oldest: 12, ebut_fail: 2 })?.ebutFail).toBe(2);
 		expect(orderCountsFromJson({ overdue: 1 })?.ebutFail).toBe(0);
+	});
+});
+
+describe('예외 환불(0145) — 버튼 · 금액은 서버 refund 그대로', () => {
+	it('대상 아님(서버 null) — 버튼 없음', () => {
+		expect(detailView(detail(row())).exceptionRefund).toBeNull();
+	});
+	it('할 수 있음 — 금액은 서버 amount(실제 환불과 같은 precheck) · 잠기지 않음', () => {
+		const v = detailView(detail(row(), { refund: { state: 'ok', claim: null, amount: 57000, reason_max: 200 } }));
+		expect(v.exceptionRefund).toEqual({ locked: false, claim: null, claimHref: null, amountText: '₩57,000', ebutNote: null, reasonMax: 200 });
+	});
+	it('진행 중인 교환 · 환불 요청 — 잠그고 그 요청으로 가는 링크', () => {
+		const v = detailView(detail(row(), { refund: { state: 'claim', claim: 'rq1234', amount: null, reason_max: 200 } }));
+		expect(v.exceptionRefund).toEqual({ locked: true, claim: 'rq1234', claimHref: '/cs/rq1234', amountText: null, ebutNote: null, reasonMax: 200 });
+	});
+	it('처리 이력 — 운영 기록 exception_refund 는 금액 · 사유', () => {
+		expect(orderLogText({ action: 'exception_refund', detail: { amount: 33000, reason: '택배 분실' } })).toBe('예외 환불 · ₩33,000 · 택배 분실');
+		expect(orderLogView([{ at: '2026-12-30T03:00:00Z', by: 'operator', action: 'exception_refund', detail: { amount: 33000, reason: '택배 분실' } }])[0].who).toBe('운영');
+	});
+	it('거절 문구 — 확인 RPC 거절은 운영 문구 · 토스 거절은 환불 문구 · 사유 한도는 서버 max', () => {
+		expect(exceptionRefundFailText({ code: 'CLAIM_OPEN' })).toContain('교환 · 환불 화면에서 먼저');
+		expect(exceptionRefundFailText({ code: 'REASON_REQUIRED' })).toBe('환불 사유를 적어 주세요');
+		expect(exceptionRefundFailText({ code: 'BAD_REASON', max: 200 })).toBe('환불 사유는 200자까지 적을 수 있어요');
+		expect(exceptionRefundFailText({ code: 'WRONG_STATUS' })).toContain('새로 고쳐');
+		expect(exceptionRefundFailText({ code: 'CANCEL_UNCERTAIN' })).toContain('결제 취소 결과를 확인하지 못했어요');
+		expect(exceptionRefundFailText({ code: 'TOSS_ERROR', message: '카드사 거절' })).toBe('카드사 거절');
+	});
+	it('이벗에 이미 발주된 줄 — 줄 수는 서버 ebut_waiting · 있을 때만 창 안내 · 성공 알림 · 처리 이력', () => {
+		const v = detailView(detail(row(), { refund: { state: 'ok', claim: null, amount: 57000, reason_max: 200, ebut_waiting: 2 } }));
+		expect(v.exceptionRefund?.ebutNote).toBe('이벗에 이미 발주된 상품이 2건 있어요 · 환불해도 이벗 주문은 취소되지 않으니 이벗 관리자에서 따로 취소해 주세요');
+		expect(detailView(detail(row(), { refund: { state: 'ok', claim: null, amount: 57000, reason_max: 200, ebut_waiting: 0 } })).exceptionRefund?.ebutNote).toBeNull();
+		expect(exceptionRefundEbutNote(0)).toBeNull();
+		expect(exceptionRefundToast('MYR-1534', { already: false, amount: 33000, ebutWaiting: 2 })).toBe('MYR-1534 · ₩33,000을 환불했어요 · 이벗 관리자에서 발주 2건을 취소해 주세요');
+		expect(exceptionRefundToast('MYR-1534', { already: true, amount: 0, ebutWaiting: 2 })).toBe('이미 환불된 주문이에요');
+		expect(orderLogText({ action: 'exception_refund', detail: { amount: 33000, reason: '택배 분실', ebut_waiting: 2 } })).toBe('예외 환불 · ₩33,000 · 택배 분실 · 이벗 발주된 줄 2건');
+	});
+	it('성공 알림 — 새로 환불 · 이미 환불', () => {
+		expect(exceptionRefundToast('MYR-1534', { already: false, amount: 33000 })).toBe('MYR-1534 · ₩33,000을 환불했어요');
+		expect(exceptionRefundToast('MYR-1534', { already: true, amount: 0 })).toBe('이미 환불된 주문이에요');
 	});
 });
