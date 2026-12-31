@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailView, isLedgerTab, ledgerCountsFromJson, listView, nextText, type AdminLedgerDetail, type AdminLedgerList, type AdminLedgerRow } from '../lib/ledger-view';
+import { amountModalView, detailView, isLedgerTab, ledgerCountsFromJson, listView, nextText, type AdminLedgerDetail, type AdminLedgerForm, type AdminLedgerList, type AdminLedgerRow } from '../lib/ledger-view';
 
 const LEDGER = { total: 600000, offset: 300000, remaining: 300000, pct: 50, paid_off: false, deposit: { total: 150000, held: 150000, refunded: 0, state: 'held' as const } };
 const row = (x: Partial<AdminLedgerRow> = {}): AdminLedgerRow => ({
@@ -99,6 +99,59 @@ describe('제조금액 원장 상세(0146)', () => {
 		const v = detailView(detail({ row: row({ status: 'paused' }) }))!;
 		expect(v.chips.map((c) => c.label)).toEqual(['상환 중', '보증금 보관 중']);
 		expect([v.creator, v.statusChip.label]).toEqual([{ name: '민지 루틴', handle: '@minji' }, '일시중지']);
+	});
+});
+
+describe('원장 쓰기 버튼 · 입력 창(0147) — 서버 can · form 그대로', () => {
+	const form = (x: Partial<AdminLedgerForm> = {}): AdminLedgerForm => ({ seq: 1, first: true, held: null, min: 10000, max: 500000000, note_max: 40, deposit_pct: 25, next: { month: '2026-11', at: '2026-12-01T04:00:00+00:00', days: 14 }, ...x });
+	const who = { product: '포도 젤리', creator: '민지 루틴' };
+
+	it('버튼 — can 이 없으면(옛 응답) 둘 다 숨김 · 있으면 그대로', () => {
+		expect(detailView(detail())!.can).toEqual({ add: false, fix: false });
+		expect(detailView(detail({ can: { add: true, fix: false } }))!.can).toEqual({ add: true, fix: false });
+	});
+	it('[정정] 차수 칩 — 서버 can_fix 인 차수만 · 지금 금액 · 메모', () => {
+		const v = detailView(
+			detail({
+				batches: [
+					{ seq: 1, amount: 200000, deposit_amount: 50000, note: '잘못 넣음', created_at: '2026-11-10T05:03:18Z', state: 'void', can_fix: false },
+					{ seq: 2, amount: 600000, deposit_amount: 150000, note: null, created_at: '2026-11-11T01:00:00Z', state: 'held', can_fix: true },
+					{ seq: 3, amount: 100000, deposit_amount: 25000, note: '재생산', created_at: '2026-11-12T01:00:00Z', state: 'held', can_fix: true }
+				]
+			})
+		)!;
+		expect(v.fixable).toEqual([
+			{ seq: 2, n: '2차', amount: 600000, note: '' },
+			{ seq: 3, n: '3차', amount: 100000, note: '재생산' }
+		]);
+		expect(detailView(detail())!.fixable).toEqual([]);
+	});
+	it('원장 없음 — 제목 "제조금액 입력" · [원장 만들기] · 1차', () => {
+		const m = amountModalView(form(), who);
+		expect(m.title).toBe('제조금액 입력');
+		expect(m.desc).toBe('포도 젤리 · 민지 루틴 · 1차');
+		expect(m.ok).toBe('원장 만들기');
+		expect(m.info).toBe('다음 정산부터 정산금에서 상계가 시작돼요');
+		expect(m.noteMax).toBe(40);
+	});
+	it('보류된 정산이 있으면 — [보류 확정] · 보류 월 · 정산금 · 다음 정산일(지급액은 상계 뒤라 적지 않는다)', () => {
+		const m = amountModalView(form({ held: { months: ['2026-09', '2026-10'], settle: 42000 } }), who);
+		expect(m.title).toBe('제조금액 입력');
+		expect(m.ok).toBe('보류 확정');
+		expect(m.info).toBe('보류된 9월 · 10월분 정산금 ₩42,000이 확정돼요 · 제조금액을 먼저 상계하고 남은 금액을 다음 정산(12월 1일)에서 지급해요');
+		expect(amountModalView(form({ held: { months: ['2026-10'], settle: 1000 }, next: null }), who).info).toBe('보류된 10월분 정산금 ₩1,000이 확정돼요 · 제조금액을 먼저 상계하고 남은 금액을 다음 정산에서 지급해요');
+		// 정산금이 그대로 나간다고 읽히면 안 된다(제조금액을 넣으면 그 정산금에서 먼저 상계된다)
+		expect(m.info).not.toContain('은 다음 정산');
+	});
+	it('원장 있음 — 제목 "제조 차수 추가" · [차수 추가] · 서버가 준 다음 차수', () => {
+		const m = amountModalView(form({ first: false, seq: 3 }), who);
+		expect(m.title).toBe('제조 차수 추가');
+		expect(m.desc).toBe('포도 젤리 · 민지 루틴 · 3차');
+		expect(m.ok).toBe('차수 추가');
+		expect(m.info).toBe('남은 제조금액에 더해져요 · 다음 정산부터 상계해요');
+	});
+	it('보증금 안내 — 금액은 계산하지 않고 서버 비율만', () => {
+		expect(amountModalView(form({ deposit_pct: 30 }), who).hint).toBe('보증금은 제조금액의 30%로 서버가 계산해 원장에 적어요 · 입력하면 바로 보관 중으로 기록돼요');
 	});
 });
 

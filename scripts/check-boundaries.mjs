@@ -317,6 +317,17 @@ const MYR_MIRROR_RULES = [
     why: "[회수 완료]를 누를 수 있나(회수 운송장 · 직접 회수)를 TS 에서 조합 — 서버 값 phase collect(myr_claim_collect_ready · myr_admin_claim_phase · 0143)를 쓴다",
     allow: ["packages/myr-core/src/claim-rules.ts"], // ClaimPickupState · PICKUP_STATES — 서버가 보내는 값의 형식(타입 가드)
   },
+  // 0147 제조금액 원장 쓰기 — 보증금 · 금액 한도는 서버가 정한다(입력 창은 비율 · 거절 응답의 min · max 만 쓴다)
+  {
+    re: /\*\s*[\w.]*deposit_?[pP]ct\b|\bdeposit_?[pP]ct\s*[*/]|\bamount\w*\s*\/\s*4\b|\bamount\w*\s*\*\s*0?\.25\b/,
+    why: "보증금을 화면에서 계산 — 서버 값(저장 응답 deposit · 차수 deposit_amount · myr_deposit_amount)을 쓴다. 입력 창은 비율(form.deposit_pct)만 안내한다",
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 시드 원장의 보증금. 그 목이 지워지면 예외도 지운다
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
+  },
+  {
+    re: /\bMFG_(MIN|MAX)\b|\b(amount|mfg)\w*\s*(<|>)=?\s*(10_?000|500_?000_?000)\b/,
+    why: "제조금액 한도를 화면에 다시 씀 — 서버 값(거절 응답 BAD_AMOUNT 의 min · max · form.min · form.max · myr_mfg_amount_ok · 0147)을 쓴다",
+  },
   // 0146 제조금액 원장 읽기 — 금액 · 상환 상태는 서버 값(ledger.remaining · ledger.paid_off · state)
   {
     re: /\btotal\s*-\s*[\w.]*\boffset\b/,

@@ -1,23 +1,29 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { detailView } from '$lib/ledger-view';
-	import { app } from '$lib/state.svelte';
 	import Chip from '$lib/components/Chip.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import LedgerAmountModal from '$lib/components/LedgerAmountModal.svelte';
+	import LedgerFixModal from '$lib/components/LedgerFixModal.svelte';
 	import PanelBtn from '$lib/components/PanelBtn.svelte';
 	import ProductThumb from '$lib/components/ProductThumb.svelte';
 
 	/** 제조금액 원장 상세 — docs/myr-admin-screens.md §10-1(시안 "MYR Admin PC" · "MYR Admin" detail 'ledger' · 2026-11-27). 상품 관리 [원장 열기] · 정산 › 제조금액 원장 줄에서 연다.
 	 *  머리(뒤로 · 사진 · "정산 · 제조금액 원장" · 상품명 · "제조금액 원장") · 왼쪽 요약 4칸 + 상계 막대 · 제조 차수 표(입력일 · 환급 · 메모) · 상계 이력(최근 회차부터)
 	 *  · 오른쪽 상환 · 보증금 칩 · 크리에이터 · 판매 상태 · 안내 · [제조 차수 추가] · [정정]. 모바일은 상태 칩이 제목 아래 · 정보 카드 · 안내 · 버튼이 맨 아래.
-	 *  읽기는 실데이터(0146 myr_app_admin_ledger · 글자는 lib/ledger-view.ts) — 금액 · 칩 · 차수 상태 · 보증금 비율은 서버 값. [제조 차수 추가] · [정정] 저장은 다음 단계 */
+	 *  읽기는 실데이터(0146 myr_app_admin_ledger · 글자는 lib/ledger-view.ts) — 금액 · 칩 · 차수 상태 · 보증금 비율은 서버 값.
+	 *  [제조 차수 추가] · [정정] 은 서버 can 대로 보이고 저장한다(0147 · /api/ledgers/[id]/add · fix) — 끝나면 화면을 다시 읽는다 */
 	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
 	const v = $derived(detailView(data.detail));
 
 	const back = () => (history.length > 1 ? history.back() : goto(`/products/${id}`));
-	const soon = (what: string) => app.showToast(`${what}는 다음 단계에서 붙어요`);
+	let modal = $state<'add' | 'fix' | null>(null);
+	$effect(() => {
+		void id;
+		modal = null;
+	});
 
 	const REFUND_CLS = { dim: 'text-white/40', plain: 'text-fg', grey: 'text-white/60' } as const;
 	// 표 열(시안) — 차수 · 입력일 · 환급 · 메모 · 제조금액 · 보증금
@@ -41,8 +47,8 @@
 {#snippet buttons()}
 	{#if v}
 		<div class="flex flex-col gap-2">
-			<div class="flex gap-2"><PanelBtn tone="primary" onclick={() => soon('제조 차수 추가')}>제조 차수 추가</PanelBtn></div>
-			<div class="flex gap-2"><PanelBtn onclick={() => soon('정정')}>정정</PanelBtn></div>
+			{#if v.can.add}<div class="flex gap-2"><PanelBtn tone="primary" onclick={() => (modal = 'add')}>제조 차수 추가</PanelBtn></div>{/if}
+			<div class="flex gap-2"><PanelBtn disabled={!v.can.fix} onclick={() => (modal = 'fix')}>정정</PanelBtn></div>
 		</div>
 	{/if}
 {/snippet}
@@ -151,4 +157,12 @@
 			</aside>
 		</div>
 	</div>
+{/if}
+
+{#if v && data.detail?.form}
+	{#if modal === 'add'}
+		<LedgerAmountModal productId={v.id} form={data.detail.form} product={v.name} creator={v.creator.name} onclose={() => (modal = null)} ondone={() => invalidateAll()} />
+	{:else if modal === 'fix'}
+		<LedgerFixModal productId={v.id} product={v.name} creator={v.creator.name} rounds={v.fixable} noteMax={data.detail.form.note_max} onclose={() => (modal = null)} ondone={() => invalidateAll()} />
+	{/if}
 {/if}

@@ -162,6 +162,12 @@ describe('처리 이력(0132) — 서버 기록 그대로 글자만', () => {
 	it('재고 · 이벗 코드 — 전후 값', () => {
 		expect(logText({ action: 'stock', detail: { before: 1200, after: 30 } })).toBe('재고 수정 · 1,200개 → 30개');
 		expect(logText({ action: 'ebut_code', detail: { after: 'EB-1' } })).toBe('이벗 상품코드 입력 · EB-1');
+		// 0147 제조금액 원장 기록 — 서버가 남긴 차수 · 금액 · 보증금 그대로
+		expect(logText({ action: 'mfg_add', detail: { seq: 1, amount: 400000, deposit: 100000, first: true } })).toBe('제조금액 입력 · 1차 ₩400,000 · 보증금 ₩100,000');
+		expect(logText({ action: 'mfg_add', detail: { seq: 2, amount: 200000, deposit: 50000, first: false } })).toBe('제조 차수 추가 · 2차 ₩200,000 · 보증금 ₩50,000');
+		expect(logText({ action: 'mfg_add', detail: { seq: 1, amount: 10000, deposit: 2500, first: true, held_confirmed: 2 } })).toBe('제조금액 입력 · 1차 ₩10,000 · 보증금 ₩2,500 · 보류된 정산 2건 확정');
+		expect(logText({ action: 'mfg_fix', detail: { from_seq: 2, seq: 3, before: 200000, amount: 250000 } })).toBe('제조금액 정정 · 2차 ₩200,000 → 3차 ₩250,000');
+		expect(logText({ action: 'mfg_note', detail: { seq: 1 } })).toBe('제조 차수 메모 수정 · 1차');
 		expect(logText({ action: 'ebut_code', detail: { before: 'EB-1', after: 'EB-2' } })).toBe('이벗 상품코드 수정 · EB-1 → EB-2');
 		expect(logText({ action: 'ebut_code', detail: { before: 'EB-1' } })).toBe('이벗 상품코드 지움 · EB-1');
 	});

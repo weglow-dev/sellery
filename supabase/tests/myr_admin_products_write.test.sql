@@ -58,7 +58,7 @@ select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-000000001
 select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-0000000013f7', 'approve', null, null, null, 5), '{"ok": false, "code": "MFG_REQUIRED"}'::jsonb, '제조금액이 없으면 MFG_REQUIRED');
 select is((select jsonb_build_array(status, stock) from public.myr_products where id = '00000000-0000-4000-8000-0000000013f7'), '["pending", 0]'::jsonb, 'MFG_REQUIRED — 상태 · 재고 그대로');
 -- 원장 거절(음수 제조금액) — 상품은 그대로
-select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-0000000013f7', 'approve', null, null, null, 5, null, -1) ->> 'code', 'BAD_AMOUNT', '제조금액 거절 BAD_AMOUNT(myr_mfg_add)');
+select is(public.myr_app_admin_review_product('00000000-0000-4000-8000-0000000013f7', 'approve', null, null, null, 5, null, -1) ->> 'code', 'BAD_AMOUNT', '제조금액 거절 BAD_AMOUNT(0147 부터 myr_admin_mfg_add — 범위 밖 · 음수)');
 select is((select status from public.myr_products where id = '00000000-0000-4000-8000-0000000013f7'), 'pending', '원장이 거절되면 심사 대기 그대로');
 select ok(not public.myr_mfg_has_ledger('00000000-0000-4000-8000-0000000013f7'), '원장이 거절되면 차수도 없다');
 

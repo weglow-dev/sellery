@@ -23,6 +23,6 @@ export const POST: RequestHandler = async (event) => {
 	const check = parsed.value.decision === 'approve' && parsed.value.ebut ? await checkEbutStockCode(parsed.value.ebut) : null;
 	if (check?.state === 'missing') return json({ ok: false, code: 'EBUT_CODE_NOT_FOUND', message: reviewMessage('EBUT_CODE_NOT_FOUND') }, { status: 409 });
 	const r = await reviewProduct(event.params.id, parsed.value, op.userId);
-	if (!r.ok) return json({ ...r, message: reviewMessage(r.code, r.max) }, { status: r.code === 'NOT_FOUND' ? 404 : 409 });
+	if (!r.ok) return json({ ...r, message: reviewMessage(r.code, r.max, r.min) }, { status: r.code === 'NOT_FOUND' ? 404 : 409 });
 	return json({ ...r, ebut_check: check });
 };

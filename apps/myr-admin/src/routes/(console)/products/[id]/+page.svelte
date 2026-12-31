@@ -5,12 +5,14 @@
 	import { PRODUCT_ART, PRODUCT_TILES } from '$lib/product-art';
 	import { won } from '$lib/format';
 	import { approveFormError, ebutCheckNote, readActionResponse, reviewDoneMessage, toReviewItems, type EbutCheck } from '$lib/product-actions';
+	import { loadLedgerForm, type LedgerFormLoaded } from '$lib/ledger-form';
 	import { manageView, reviewView } from '$lib/product-view';
 	import { app } from '$lib/state.svelte';
 	import { INPUT } from '$lib/ui';
 	import Chip from '$lib/components/Chip.svelte';
 	import Field from '$lib/components/Field.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import LedgerAmountModal from '$lib/components/LedgerAmountModal.svelte';
 	import Modal from '$lib/components/Modal.svelte';
 	import PanelBtn from '$lib/components/PanelBtn.svelte';
 	import PreviewBox from '$lib/components/PreviewBox.svelte';
@@ -30,15 +32,13 @@
 	 *  상품 심사는 PC 에서만(§3 모바일) — 모바일(시안 "MYR Admin")은 안내 · 검수 정보 표 · 미리보기만. 상품 관리 모바일은 상태 카드 대신 머리 한 줄(크리에이터 · 채널) · 버튼은 맨 아래 "관리" 칸.
 	 *  읽기는 실데이터(0129 myr_app_admin_product · 글자는 lib/product-view.ts) · 의견은 화면 상태(mock products.ops).
 	 *  승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 재고 수정은 서버(0130 · /api/products/[id]/review · stock — 상태 · 한도 · 원장 판정은 서버, 화면은 입력 형식만 lib/product-actions.ts).
-	 *  이벗 상품코드 입력 · 수정 · 지우기도 서버(/api/products/[id]/ebut). 제조금액 입력(원장 없는 상품)은 다음 단계(NOT_YET) */
+	 *  이벗 상품코드 입력 · 수정 · 지우기도 서버(/api/products/[id]/ebut). 제조금액 입력(원장 없는 상품)은 원장 화면과 같은 창(LedgerAmountModal · 0147 /api/ledgers/[id]/add) */
 	let { data } = $props();
 	const id = $derived(page.params.id ?? '');
 	const opSecs = $derived(products.opsOf(id).list.map((o) => o.sec));
 	const rv = $derived(data.detail ? reviewView(data.detail, opSecs) : null);
 	const v = $derived(rv || !data.detail ? null : manageView(data.detail));
 	const backHref = $derived(`/products?tab=${v?.backTab ?? 'review'}`);
-	/** 이벗 상품코드 입력 · 수정 · 제조금액 입력(원장 없는 상품)은 다음 단계 */
-	const NOT_YET = '제조금액 입력은 다음 단계에서 연결돼요';
 
 	/** 서버 처리 — 거절은 서버 문구(reviewMessage) */
 	async function post(path: 'review' | 'stock' | 'ebut', body: Record<string, unknown>) {
@@ -67,7 +67,6 @@
 	let modal = $state<'approve' | 'stock' | 'ledger' | 'ebut' | null>(null);
 	let stockIn = $state('');
 	let amountIn = $state('');
-	let memoIn = $state('');
 	let ebutIn = $state('');
 	$effect(() => {
 		void id;
@@ -83,9 +82,19 @@
 		panel?.focusSel();
 		mobile?.openSheet();
 	};
-	/** 승인 · 재고 수정 창을 연다(입력은 비운 채) · 이벗 코드 · 제조금액 입력 창은 다음 단계(아래 창 마크업은 그때 다시 쓴다) */
+	/** [제조금액 입력](원장 없는 상품) — 창을 열 때 입력 값(다음 차수 · 보류된 정산 · 한도)을 읽는다 */
+	let ledgerForm = $state<LedgerFormLoaded | null>(null);
+	async function openLedger() {
+		if (busy) return;
+		busy = true;
+		const r = await loadLedgerForm(id).finally(() => (busy = false));
+		if (!r.ok) return app.showToast(r.msg, 'error');
+		ledgerForm = r.value;
+		modal = 'ledger';
+	}
+	/** 승인 · 재고 수정 · 이벗 코드 창을 연다(입력은 비운 채) */
 	function open(m: 'approve' | 'stock' | 'ledger' | 'ebut') {
-		if (m === 'ledger') return app.showToast(NOT_YET, 'error');
+		if (m === 'ledger') return void openLedger();
 		stockIn = '';
 		amountIn = '';
 		// 이벗 코드 창은 지금 코드를 채워 연다(비우고 저장하면 지운다)
@@ -387,22 +396,8 @@
 				<input bind:value={ebutIn} maxlength="40" autocomplete="off" placeholder="예: EB2048101" class={INPUT} />
 			</Field>
 		</Modal>
-	{:else if modal === 'ledger'}
-		<Modal
-			title="제조금액 입력"
-			desc="{v.name} · {v.creator.name} · 1차"
-			ok="원장 만들기"
-			info="다음 정산부터 정산금에서 상계가 시작돼요"
-			onclose={() => (modal = null)}
-			onok={() => done(products.addLedger(id, amountIn, memoIn))}
-		>
-			<Field label="제조금액" hint={products.ledgerHint(amountIn)}>
-				<input bind:value={amountIn} inputmode="numeric" placeholder="예: 400,000" class={INPUT} />
-			</Field>
-			<Field label="메모 (선택)">
-				<input bind:value={memoIn} maxlength="40" placeholder="예: 재생산 2,000포" class={INPUT} />
-			</Field>
-		</Modal>
+	{:else if modal === 'ledger' && ledgerForm}
+		<LedgerAmountModal productId={id} form={ledgerForm.form} product={ledgerForm.product} creator={ledgerForm.creator} onclose={() => (modal = null)} ondone={() => invalidateAll()} />
 	{/if}
 {:else}
 	<div class="px-5 py-20 text-center lg:pt-24">

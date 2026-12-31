@@ -1,8 +1,8 @@
 -- pgTAP — 0146 운영 콘솔 제조금액 원장 읽기: 권한 · 원장 화면 대상 · 탭 상태 · 차수 상태 · 보류된 정산 · 상계 이력 · 목록(탭 숫자 · 검색 · 정렬) · 상세 · 홈/메뉴 숫자 · 다음 정산
---         · 다시 정의한 함수(상품 콘솔 show_ledger · 상품 상세 원장 요약 · 원장 대기 보류 목록 · 크리에이터 정산 탭 원장 카드 paid_off)는 결과가 같다.
+--         · 다시 정의한 함수(상품 상세 원장 요약 · 크리에이터 정산 탭 원장 카드 paid_off)는 결과가 같다 · 상품 콘솔 show_ledger 는 원장 화면 대상과 같은 함수(0147 에서 대상이 넓어졌다).
 -- 2034년 회차를 쓴다(로컬 DB 의 실제 회차 · 다른 테스트와 겹치지 않게). 트랜잭션 안에서 돌고 롤백된다.
 begin;
-select plan(54);
+select plan(53);
 
 -- 권한 — RPC 는 service_role 만 · 판정 함수는 anon · authenticated 없음
 select function_privs_are('public', 'myr_app_admin_ledgers', '{text,text,timestamptz}'::text[], 'anon', '{}'::text[], 'anon 은 ledgers 불가');
@@ -62,7 +62,7 @@ create function pg_temp.row_of(p_code text) returns jsonb language sql as $$
 
 -- 판정 — 원장 화면 대상 · 탭 상태 · 상환 상태
 select is((select jsonb_object_agg(right(p.code, 1), public.myr_product_ledger_shown(p)) from public.myr_products p where p.code like 'pgtap-led-%'),
-          '{"a": true, "b": true, "c": true, "d": true, "e": false, "f": false, "g": true, "h": true}'::jsonb, '대상 — 판매 중 · 일시중지 · 원장 있는 판매 종료(판매 종료 E · 심사 대기 F 는 아님)');
+          '{"a": true, "b": true, "c": true, "d": true, "e": false, "f": false, "g": true, "h": true}'::jsonb, '대상 — 판매 중 · 일시중지 · 원장 있는 판매 종료(원장도 보류된 정산도 없는 판매 종료 E · 심사 대기 F 는 아님 — 보류된 정산이 있는 판매 종료는 0147 쓰기 테스트)');
 select is((select jsonb_object_agg(right(p.code, 1), public.myr_admin_ledger_state(p)) from public.myr_products p where p.code like 'pgtap-led-%'),
           '{"a": "repay", "b": "done", "c": "none", "d": "repay", "e": null, "f": null, "g": "none", "h": "none"}'::jsonb, '탭 상태 — 상환 중 · 상환 완료 · 제조금액 없음 · 대상 아님 null');
 select is(public.myr_mfg_repay_state('00000000-0000-4000-8000-0000000027a8'), 'none', '무효 차수뿐이면 원장 없음');
@@ -73,10 +73,11 @@ select is((select jsonb_object_agg(e #>> '{product,code}', e -> 'paid_off') from
           (select jsonb_object_agg(e #>> '{product,code}', public.myr_mfg_has_ledger((e #>> '{product,id}')::uuid) and public.myr_mfg_paid_off(public.myr_mfg_remaining((e #>> '{product,id}')::uuid)))
              from jsonb_array_elements(public.myr_app_seller_settlements_of_user('00000000-0000-4000-8000-0000000027f1') -> 'ledgers') e),
           '크리에이터 원장 카드 paid_off — 0116 식과 같은 결과');
--- 다시 정의한 상품 콘솔 — show_ledger 는 같은 함수 · 예전 식과 같은 결과
+-- 다시 정의한 상품 콘솔 — show_ledger 는 원장 화면 대상과 같은 함수(myr_product_ledger_shown).
+--   0147 에서 대상이 넓어졌다(보류된 정산이 있는 판매 종료 상품) — 0130 식과는 이제 다르고, 그 경우는 myr_admin_ledger_write.test.sql 이 본다
 select is((select jsonb_object_agg(right(p.code, 1), public.myr_admin_product_console(p, null::public.myr_product_revisions) -> 'show_ledger') from public.myr_products p where p.code like 'pgtap-led-%'),
-          (select jsonb_object_agg(right(p.code, 1), public.myr_product_status_approved(p.status) or (p.status = 'ended' and public.myr_mfg_has_ledger(p.id))) from public.myr_products p where p.code like 'pgtap-led-%'),
-          '상품 콘솔 show_ledger — 0130 식과 같은 결과');
+          (select jsonb_object_agg(right(p.code, 1), public.myr_product_ledger_shown(p)) from public.myr_products p where p.code like 'pgtap-led-%'),
+          '상품 콘솔 show_ledger = 원장 화면 대상(myr_product_ledger_shown)');
 
 -- 목록 — 거부 · 탭 숫자(검색과 관계없이 전체) · 정렬 · 검색
 select is(public.myr_app_admin_ledgers('nope') ->> 'code', 'BAD_TAB', '없는 탭 BAD_TAB');
@@ -101,9 +102,6 @@ select is(jsonb_build_array(pg_temp.row_of('pgtap-led-c') -> 'ledger', pg_temp.r
           '[null, {"months": ["2034-03", "2034-04"], "settle": 42000}]'::jsonb, 'C — 원장 없음 · 보류된 정산 3월 · 4월 4.2만');
 select is(pg_temp.row_of('pgtap-led-h') -> 'held', 'null'::jsonb, 'H — 보류된 정산 없음 null');
 select is(pg_temp.row_of('pgtap-led-a') -> 'seller', '{"id": "00000000-0000-4000-8000-0000000027e1", "name": "원장 민지", "handle": "@pgtap.ledger"}'::jsonb, '줄의 크리에이터');
--- 다시 정의한 원장 대기 보류 목록 — 같은 모양(상품마다 정산월 · 정산금 합)
-select is((select jsonb_object_agg(e #>> '{product,code}', jsonb_build_array(e -> 'months', e -> 'settle')) from jsonb_array_elements(public.myr_mfg_pending() -> 'held') e where e #>> '{product,code}' like 'pgtap-led-%'),
-          '{"pgtap-led-c": [["2034-03", "2034-04"], 42000]}'::jsonb, 'myr_mfg_pending 보류 목록 — C 만 · 0129 와 같은 모양');
 
 -- 상세 — 거부 · 차수 상태 · 상계 이력 · 보증금 비율
 select is(public.myr_app_admin_ledger('00000000-0000-4000-8000-0000000027ff') ->> 'code', 'NOT_FOUND', '없는 상품 NOT_FOUND');

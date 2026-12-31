@@ -3,22 +3,14 @@
  *  10월분 줄의 크리에이터별 지급액 합은 seed.ts seedPayouts() 의 지급 건 금액과 같다(지급 화면과 같은 숫자 · c4 만 줄 단위가 ±₩100 다르다 — 보류 해제 줄은 수학적으로 ₩21,500 이 나올 수 없다).
  *  화면은 여기서 받은 칩 · 문구 · 버튼 · 건수만 그린다. server.svelte.ts(지급 건 상태)는 메서드 안에서만 읽는다 — server 가 이 모듈을 다시 가져와도(순환) 모듈 평가 때는 건드리지 않는다. */
 import { PRODUCTS, creatorOf, productOf, type CatalogProduct } from './catalog';
-import { ME } from './seed';
 // 지급 건 상태(server.payouts)는 메서드 안에서만 읽는다 — server.svelte.ts 가 이 모듈을 가져와도(순환) 모듈 평가 때는 쓰지 않아 안전
 import { server } from './server.svelte';
 import type { Chip, Tone } from './types';
 
 const won = (n: number) => `${n < 0 ? '−₩' : '₩'}${Math.abs(n).toLocaleString('ko-KR')}`;
-/** 목의 오늘(seed.ts NOW · 11월 17일) — 보증금 입금 확인일 거절 */
-const TODAY = '2026-11-17';
 const NEXT_AT = '12월 1일(화) 오후 1시';
 const NEXT_DAY = '12월 1일';
 const DDAY = 14;
-const me = () => `${ME.role} ${ME.name}`;
-const fd = (iso: string) => {
-	const [, m, d] = iso.split('-').map(Number);
-	return `${m}월 ${d}일`;
-};
 const chip = (label: string, tone: Tone): Chip => ({ label, tone });
 
 // ───────── 모양 ─────────
@@ -217,36 +209,6 @@ class SettleServer {
 
 	// ───────── 모달 문구(시안 modalDef) ─────────
 
-	/** [제조금액 입력](원장 없음) · [제조 차수 추가] — 같은 모달. amount 는 입력 중인 값(보증금 힌트) */
-	amountModal(productId: string, amount: number) {
-		const p = productOf(productId);
-		const l = this.ledgerOf(p.id);
-		const isNew = !l;
-		const held = this.heldOpen.find((x) => x.productId === p.id) ?? null;
-		const nth = l ? l.rounds.length + 1 : 1;
-		return {
-			title: isNew ? '제조금액 입력' : '제조 차수 추가',
-			desc: `${p.name} · ${creatorOf(p.creatorId).name} · ${nth}차`,
-			hint: amount ? `보증금 (25%) ${won(amount * 0.25)} · 입력하면 바로 보관 중으로 기록돼요` : '보증금은 제조금액의 25%로 자동 계산해요',
-			info: held ? `보류된 10월분 정산금 ${won(held.settle)}은 다음 정산(${NEXT_DAY})에서 지급돼요` : isNew ? '다음 정산부터 정산금에서 상계가 시작돼요' : '남은 제조금액에 더해져요 · 다음 정산부터 상계해요',
-			ok: held ? '보류 확정' : isNew ? '원장 만들기' : '차수 추가'
-		};
-	}
-	depositModal(productId: string) {
-		const p = productOf(productId);
-		const r = this.ledgerOf(p.id)?.rounds.find((x) => !x.void && !x.depositAt);
-		if (!r) return null;
-		return { title: '보증금 입금 확인', desc: `${p.name} · ${r.n}차 보증금 ${won(r.amount * 0.25)}`, today: TODAY, ok: '입금 확인' };
-	}
-	/** [금액 정정] · [무효] — 마지막 살아 있는 차수가 대상 */
-	roundModal(productId: string, kind: 'fix' | 'void') {
-		const p = productOf(productId);
-		const r = [...(this.ledgerOf(p.id)?.rounds ?? [])].reverse().find((x) => !x.void);
-		if (!r) return null;
-		return kind === 'fix'
-			? { title: '금액 정정', desc: `${p.name} · ${r.n}차 ${won(r.amount)}`, placeholder: r.amount.toLocaleString('ko-KR'), why: '왜 정정하는지 적어 주세요', info: '정정하면 보증금과 남은 제조금액을 다시 계산해요', warn: null, ok: '정정', sure: null }
-			: { title: '무효', desc: `${p.name} · ${r.n}차 ${won(r.amount)}`, placeholder: '', why: '왜 무효로 하는지 적어 주세요', info: null, warn: '무효로 한 차수는 줄을 그어 남기고 계산에서 빠져요', ok: '무효', sure: '정말 무효로 하기' };
-	}
 	get runModal() {
 		// 시안 — 고를 수 있는 달이 아직 안 끝났으면 빨간 안내를 먼저 보여 주고 [실행]은 잠근다
 		return { title: '회차 수동 실행', desc: '자동 계산이 실패했을 때만 써요', months: ['11월분'], info: '회차는 매월 1일 오후 1시에 자동으로 계산하고 확정해요', warn: '11월분은 아직 끝나지 않았어요 — 12월 1일 오후 1시부터 실행할 수 있어요', ok: '실행', canRun: false };
@@ -395,55 +357,6 @@ class SettleServer {
 
 	// ───────── 동작(서버 RPC 자리) — 결과 문구를 돌려주고 화면은 토스트로 ─────────
 
-	/** 원장 없는 상품에 첫 차수 — 보류된 10월분 줄이 있으면 보류 확정(다음 정산에서 지급) */
-	createLedger(productId: string, amount: number, memo: string): Result {
-		return this.addRound(productId, amount, memo);
-	}
-	addRound(productId: string, amount: number, memo: string): Result {
-		if (!amount) return { ok: false, msg: '제조금액을 적어 주세요' };
-		if (amount < 10000) return { ok: false, msg: '제조금액이 너무 작아요 — ₩10,000 이상으로 적어 주세요' };
-		const l = this.ledgerOf(productId);
-		const nth = l ? l.rounds.length + 1 : 1;
-		const r: LedgerRound = { n: nth, amount, depositAt: fd(TODAY), refunded: false, memo: memo.trim(), by: me(), void: false };
-		if (l) l.rounds.push(r);
-		else this.ledgersRaw.push({ productId, rounds: [r], offset: 0 });
-		const held = this.heldOpen.find((x) => x.productId === productId);
-		for (const x of this.linesRaw) if (x.productId === productId && x.hold) x.fixed = true;
-		return { ok: true, msg: held ? `보류를 확정했어요 · ${NEXT_DAY} 정산에서 지급돼요` : `${nth}차 제조금액 ${won(amount)}을 더했어요 · 보증금 ${won(amount * 0.25)} 보관 중` };
-	}
-	confirmDeposit(productId: string, isoDate: string): Result {
-		if (!isoDate) return { ok: false, msg: '입금 확인일을 골라 주세요' };
-		if (isoDate > TODAY) return { ok: false, msg: '입금 확인일은 오늘보다 뒤일 수 없어요' };
-		const r = this.ledgerOf(productId)?.rounds.find((x) => !x.void && !x.depositAt);
-		if (!r) return { ok: false, msg: '입금 확인을 기다리는 차수가 없어요' };
-		r.depositAt = fd(isoDate);
-		return { ok: true, msg: `${r.n}차 보증금 입금을 확인했어요` };
-	}
-	fixAmount(productId: string, amount: number, why: string): Result {
-		const l = this.ledgerOf(productId);
-		const r = l && [...l.rounds].reverse().find((x) => !x.void);
-		if (!l || !r) return { ok: false, msg: '정정할 차수가 없어요' };
-		if (!amount) return { ok: false, msg: '바른 제조금액을 적어 주세요' };
-		if (!why.trim()) return { ok: false, msg: '사유를 적어 주세요' };
-		const liveSum = l.rounds.filter((x) => !x.void).reduce((a, x) => a + x.amount, 0);
-		if (liveSum - r.amount + amount < l.offset) return { ok: false, msg: `이미 상계한 금액보다 작게 정정할 수 없어요 — 상계한 금액 ${won(l.offset)}` };
-		r.amount = amount;
-		r.memo = `정정 · ${why.trim()}`;
-		r.by = me();
-		return { ok: true, msg: `${r.n}차 제조금액을 ${won(amount)}으로 정정했어요` };
-	}
-	voidRound(productId: string, why: string): Result {
-		const l = this.ledgerOf(productId);
-		const r = l && [...l.rounds].reverse().find((x) => !x.void);
-		if (!l || !r) return { ok: false, msg: '무효로 할 차수가 없어요' };
-		if (!why.trim()) return { ok: false, msg: '사유를 적어 주세요' };
-		const liveSum = l.rounds.filter((x) => !x.void).reduce((a, x) => a + x.amount, 0);
-		if (liveSum - r.amount < l.offset) return { ok: false, msg: `이미 상계한 금액이 있어 무효로 할 수 없어요 — 상계한 금액 ${won(l.offset)}` };
-		r.void = true;
-		r.memo = `무효 · ${why.trim()}`;
-		r.by = me();
-		return { ok: true, msg: `${r.n}차를 무효로 했어요` };
-	}
 	/** 회차 수동 실행 — 끝난 달만 · 11월분은 12월 1일 오후 1시부터 */
 	runRound(): Result {
 		return { ok: false, msg: '11월분은 아직 끝나지 않았어요 — 12월 1일 오후 1시부터 실행할 수 있어요' };

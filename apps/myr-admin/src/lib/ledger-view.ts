@@ -35,7 +35,10 @@ export type AdminLedgerRow = {
 export type AdminSettleNext = { month: string; at: string; days: number };
 export type AdminLedgerList = { tabs: Record<LedgerTab, number>; rows: AdminLedgerRow[]; next: AdminSettleNext | null };
 /** 0087 myr_mfg_batch_json + 0146 state(void 무효 · refunded 환급 완료 · held 보관 중 · unpaid 입금 확인 전) */
-export type AdminLedgerBatch = { seq: number; amount: number; deposit_amount: number; note: string | null; created_at: string; state: 'void' | 'refunded' | 'held' | 'unpaid' };
+/** can_fix(0147) — 정정할 수 있는 차수(myr_mfg_batch_fixable · [정정] 창의 차수 칩) */
+export type AdminLedgerBatch = { seq: number; amount: number; deposit_amount: number; note: string | null; created_at: string; state: 'void' | 'refunded' | 'held' | 'unpaid'; can_fix?: boolean };
+/** 0147 myr_admin_ledger_form — 입력 창에 필요한 값(다음 차수 · 원장 없음 여부 · 보류된 정산 · 금액 · 메모 한도 · 보증금 비율 · 다음 정산) */
+export type AdminLedgerForm = { seq: number; first: boolean; held: { months: string[]; settle: number } | null; min: number; max: number; note_max: number; deposit_pct: number; next: AdminSettleNext | null };
 export type AdminLedgerDetail = {
 	row: AdminLedgerRow;
 	batches: AdminLedgerBatch[];
@@ -43,6 +46,9 @@ export type AdminLedgerDetail = {
 	offsets: { month: string; offset: number; after: number | null }[];
 	deposit_pct: number;
 	next: AdminSettleNext | null;
+	/** 0147 — 버튼([제조 차수 추가] · [정정] · myr_admin_ledger_can) · 입력 창 값 */
+	can?: { add: boolean; fix: boolean };
+	form?: AdminLedgerForm;
 };
 
 /** '2026-10' → '10월' */
@@ -120,6 +126,8 @@ export function detailView(d: AdminLedgerDetail | null) {
 		depositHead: `보증금 (${d.deposit_pct}%)`,
 		pct: l.pct,
 		barText: `${l.pct}% 상계 · ${l.paid_off ? '상환 완료' : '상환 중'}`,
+		/** 버튼 — 서버 can 그대로(없으면 숨김) */
+		can: { add: !!d.can?.add, fix: !!d.can?.fix },
 		rounds: d.batches.map((b) => ({
 			n: `${b.seq}차`,
 			entered: kstStamp(b.created_at).replace(/ (오전|오후) .*$/, ''),
@@ -129,12 +137,34 @@ export function detailView(d: AdminLedgerDetail | null) {
 			depositText: won(b.deposit_amount),
 			void: b.state === 'void'
 		})),
+		/** [정정] 창의 차수 칩 — 서버 can_fix 인 차수만 · 고르면 지금 금액 · 메모를 채운다 */
+		fixable: d.batches.filter((b) => b.can_fix).map((b) => ({ seq: b.seq, n: `${b.seq}차`, amount: b.amount, note: b.note ?? '' })),
 		offsets: d.offsets.map((o) => ({ month: `${monthName(o.month)}분`, text: '정산금에서 상계', amountText: won(o.offset), afterText: o.after === null ? '—' : won(o.after) })),
 		offsetsEmpty: '아직 상계한 금액이 없어요 · 첫 정산에서 상계가 시작돼요',
 		note: '제조금액은 매달 정산금에서 상계해요, 다 갚으면 보증금을 그 정산에서 돌려줘요'
 	};
 }
 export type LedgerDetailView = NonNullable<ReturnType<typeof detailView>>;
+
+/** [제조금액 입력](원장 없음) · [제조 차수 추가] 창 문구 — 시안 ledNew · ledAdd. 제목 · 안내 · 버튼 이름은 서버 값(first · held · seq · deposit_pct · next)으로 고른다.
+ *  보증금 금액은 화면에서 계산하지 않는다(비율만 안내 — 금액은 저장 응답의 deposit · 상품 승인 창과 같은 방식).
+ *  보류된 정산의 지급액도 계산하지 않는다 — 넣는 제조금액에 따라 달라지므로 "상계하고 남은 금액"이라고만 안내하고, 금액은 저장 응답(held.payout)으로 알린다 */
+export function amountModalView(f: AdminLedgerForm, who: { product: string; creator: string }) {
+	const nextDay = f.next ? kstStamp(f.next.at).replace(/ (오전|오후) .*$/, '') : '';
+	return {
+		title: f.first ? '제조금액 입력' : '제조 차수 추가',
+		desc: `${who.product} · ${who.creator} · ${f.seq}차`,
+		hint: `보증금은 제조금액의 ${f.deposit_pct}%로 서버가 계산해 원장에 적어요 · 입력하면 바로 보관 중으로 기록돼요`,
+		info: f.held
+			? // 보류된 정산금이 그대로 나가지 않는다 — 방금 넣는 제조금액을 그 정산금에서 먼저 상계한다(지급액은 저장 응답 held.payout 으로 알린다)
+			  `보류된 ${heldMonths(f.held.months)} 정산금 ${won(f.held.settle)}이 확정돼요 · 제조금액을 먼저 상계하고 남은 금액을 다음 정산${nextDay ? `(${nextDay})` : ''}에서 지급해요`
+			: f.first
+				? '다음 정산부터 정산금에서 상계가 시작돼요'
+				: '남은 제조금액에 더해져요 · 다음 정산부터 상계해요',
+		ok: f.held ? '보류 확정' : f.first ? '원장 만들기' : '차수 추가',
+		noteMax: f.note_max
+	};
+}
 
 /** 홈 칩 "제조금액 미입력" · 정산 메뉴 배지(0146 myr_app_admin_ledger_counts — 제조금액 없음 탭 건수) */
 export type AdminLedgerCounts = { none: number };

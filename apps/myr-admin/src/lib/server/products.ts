@@ -33,9 +33,9 @@ export async function getProduct(id: string): Promise<AdminProductDetail | null>
 	return { row: { ...r.row, reject_items: parseRejectItems(r.row.reject_items) }, product, revision: rev ? { id: rev.id, submittedAt: rev.submittedAt, fields: rev.fields } : null, revisions: r.revisions ?? [], ledger: r.ledger ?? null, log: r.log ?? [] };
 }
 
-/* ---------------- 쓰기(0130) — 거절은 서버 응답 그대로({ ok:false, code, max? }) ---------------- */
+/* ---------------- 쓰기(0130) — 거절은 서버 응답 그대로({ ok:false, code, max?, min? }) ---------------- */
 
-export type ActionResult = { ok: boolean; code?: string; max?: number; [k: string]: unknown };
+export type ActionResult = { ok: boolean; code?: string; max?: number; min?: number; [k: string]: unknown };
 
 const isId = (id: unknown) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id);
 
