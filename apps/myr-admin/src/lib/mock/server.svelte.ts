@@ -5,6 +5,7 @@ import { products } from './products.svelte';
 import { csCounts } from '../cs-counts.svelte';
 import { orderCounts } from '../order-counts.svelte';
 import { creatorCounts } from '../creator-counts.svelte';
+import { ledgerCounts } from '../ledger-counts.svelte';
 import { settle } from './settle.svelte';
 import { talk } from '../talk-counts.svelte';
 import { NOW, ME, OTHER_COUNTS, seedCreators, seedPayouts, seedProvider, seedTaxes } from './seed';
@@ -592,7 +593,8 @@ class MockServer {
 			// CS 배지 — 서버 합계 · 빨강 그대로(0143 myr_app_admin_cs_counts todo · urgent — CS 하위 화면 배지와 같은 응답)
 			cs: { n: csCounts.counts.todo, hot: csCounts.counts.urgent },
 			talk: { n: talk.counts.waiting, hot: false },
-			settle: { n: settle.counts.noMfg, hot: false },
+			// 정산 배지 = 제조금액 없음 탭 건수(0146 myr_app_admin_ledger_counts)
+			settle: { n: ledgerCounts.counts.noMfg, hot: false },
 			// 세금계산서는 지급 안 하위 화면(시안 2026-12-01) — 지급 배지에 확인 대기 · 기한 지남을 더한다
 			payouts: { n: c.check.length + c.ops.length + c.account.length + c.taxChk.length + c.taxLate, hot: c.check.length + c.ops.length + c.account.length + c.taxOverdue > 0 }
 		};
@@ -649,7 +651,7 @@ class MockServer {
 				chip('토스 인증 대기', creatorCounts.counts.tossWait, 'grey', '/creators?tab=wait')
 			]),
 			row('settle', '정산', 'm_settle', '/settle', [
-				chip('제조금액 미입력', settle.counts.noMfg, 'red', '/settle?tab=none')
+				chip('제조금액 미입력', ledgerCounts.counts.noMfg, 'red', '/settle?tab=none')
 			]),
 			row('payouts', '지급', 'm_payouts', '/payouts', [
 				chip('운영 확인 필요', opsN, 'red', '/payouts?tab=fail'),

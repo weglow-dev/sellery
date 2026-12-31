@@ -68,6 +68,8 @@ describe('상품 관리 — 버튼 · 원장 · 이벗 · 보낸 의견', () => 
 		expect(v.ledger?.chips.map((c) => c.label)).toEqual(['상환 중', '보증금 보관 중']);
 		expect(v.ledger?.rows).toEqual([['제조금액 합', '₩600,000'], ['보증금', '₩150,000'], ['남은 제조금액', '₩300,000']]);
 		expect(v.ledger?.barText).toBe('50% 상계');
+		// [원장 열기] → 제조금액 원장 상세(0146)
+		expect(v.ledger?.href).toBe(`/settle/ledger/${v.id}`);
 	});
 	it('심사 전 상품은 이벗 줄 없음 · 반려는 보낸 의견(섹션 의견이 없으면 사유를 전체로)', () => {
 		const v = manageView(detail(row({ status: 'rejected', reject_reason: '표현 보완', console: con({ was_approved: false, show_ledger: false, can: { review: false, pause: false, resume: false, stock: false, end: false } }) })));

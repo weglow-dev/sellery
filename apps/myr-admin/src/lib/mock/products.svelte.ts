@@ -581,58 +581,6 @@ class ProductsServer {
 		this.setOpText(id, sel, next);
 		return null;
 	}
-	// ───────── 제조금액 원장 ─────────
-
-	/** 제조 원장 상세(§10-1 · 상품 관리 [원장 열기]) — 요약 4칸 + 상계 막대 · 제조 차수 표 · 상계 이력(최근 회차부터) · 오른쪽 원장 정보 · 버튼 */
-	ledger(id: string) {
-		const p = this.find(id);
-		if (!p || !p.ledger) return null;
-		const c = this.creator(p.creatorId);
-		const l = ledSum(p.ledger);
-		let left = l.total;
-		const offsets = p.ledger.offsets.map((o) => {
-			left = Math.max(0, left - o.amount);
-			return { month: o.month, text: '정산금에서 상계', amountText: won(o.amount), afterText: won(left) };
-		});
-		return {
-			id: p.id,
-			name: p.name,
-			tile: p.tile,
-			icon: p.icon,
-			creator: c,
-			statusChip: STATUS_CHIP[p.status],
-			chips: [l.stateChip, l.depChip],
-			stats: [
-				{ k: '제조금액 합', v: won(l.total), hot: false },
-				{ k: '상계한 금액', v: won(l.repaid), hot: false },
-				{ k: '남은 제조금액', v: won(l.remain), hot: l.remain > 0 },
-				{ k: '보증금 (25%)', v: won(l.deposit), hot: false }
-			],
-			pct: l.pct,
-			barText: `${l.pct}% 상계 · ${l.remain ? '상환 중' : '상환 완료'}`,
-			rounds: p.ledger.rounds.map((r) => ({
-				n: `${r.n}차`,
-				// 입력일(시안) — 없으면 "—"
-				entered: r.depositAt ?? '—',
-				refund: (r.void ? { label: '무효', tone: 'dim' } : r.refunded ? { label: '환급 완료', tone: 'plain' } : { label: '보관 중', tone: 'grey' }) as { label: string; tone: 'dim' | 'plain' | 'grey' },
-				memo: r.memo || '메모 없음',
-				/** [정정] 창 — 고른 차수의 지금 금액 · 메모를 채워 둔다 */
-				amount: r.amount,
-				memoRaw: r.memo,
-				amountText: won(r.amount),
-				depositText: won(depositOf(r.amount)),
-				void: r.void,
-				// 줄의 [정정] — 무효된 차수는 없음 · 보증금을 돌려준 차수는 막는다(0087 myr_mfg_fix REFUNDED)
-				fix: r.void ? null : r.refunded ? { ok: false, why: '보증금을 돌려준 차수는 정정할 수 없어요' } : { ok: true, why: '' }
-			})),
-			offsets: offsets.reverse(),
-			offsetsEmpty: '아직 상계한 금액이 없어요 · 첫 정산에서 상계가 시작돼요',
-			note: '제조금액은 매달 정산금에서 상계해요, 다 갚으면 보증금을 그 정산에서 돌려줘요',
-			// 오른쪽 패널 버튼 — [제조 차수 추가] · [정정](고칠 수 있는 차수가 하나라도 있을 때)
-			can: { fix: p.ledger.rounds.some((r) => !r.void && !r.refunded) }
-		};
-	}
-
 	// ───────── 입력 확인 · 동작(RPC 자리) — 거절은 문구로 돌려준다 ─────────
 
 	/** 제조금액 입력 — 숫자만 · ₩10,000 이상 */
