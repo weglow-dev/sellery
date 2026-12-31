@@ -166,8 +166,8 @@ const MYR_MIRROR_RULES = [
   {
     re: /===\s*['"](listed|live)['"]\s*\|\|[^\n]*===\s*['"]paused['"]|===\s*['"]draft['"]\s*\|\|[^\n]*===\s*['"]rejected['"]/,
     why: "상품 상태 묶음을 다시 씀 — 서버 값 approved · editable(myr_product_status_*)을 쓴다",
-    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 판정 approved 한 줄 · 원장 화면이 다루는 상품(판매 중 · 일시중지 · 종료) 한 줄. 기능 단계에서 RPC 로 바뀌면 이 파일들과 예외를 지운다
-    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts", "apps/myr-admin/src/lib/mock/settle.svelte.ts"],
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 판정 approved 한 줄. 기능 단계에서 RPC 로 바뀌면 이 파일과 예외를 지운다(원장 화면 쪽 예외는 0146 에서 지웠다)
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
   },
   {
     re: /(===|!==)\s*['"](단순 변심|파손 · 누액|오배송)['"]/,
@@ -198,8 +198,6 @@ const MYR_MIRROR_RULES = [
   {
     re: /\boffset\s*\/\s*[\w.]*total\b/,
     why: "제조금액 갚은 비율을 화면에서 계산 — 서버 값 repaidPct(myr_mfg_repaid_pct · 0103)를 쓴다",
-    // 운영 콘솔 UI 단계의 서버 흉내(목) — 원장 요약을 서버 자리에서 계산한다. 기능 단계에서 RPC 로 바뀌면 이 파일과 예외를 지운다
-    allow: ["apps/myr-admin/src/lib/mock/settle.svelte.ts"],
   },
   { re: /\bkind\s*===\s*['"]refund_adj['"]\s*\?\s*0\b/, why: "정산 뒤 환불 줄의 환불액을 화면에서 다시 정함 — 서버 값 refund_snapshot 을 그대로 쓰고 문구만 kind 로 고른다" },
   { re: /['"]\*\*\*\*['"]\s*\+/, why: "계좌번호를 화면에서 가림 — 서버 값 account_masked(myr_mask_account)를 쓴다" },
@@ -279,8 +277,8 @@ const MYR_MIRROR_RULES = [
   {
     re: /\bapproved\w*(\([^)]*\))?\s*\|\|[^\n]*===\s*['"]ended['"]|===\s*['"]ended['"]\s*\|\|[^\n]*\bapproved\w*\b|===\s*['"](listed|live)['"]\s*\|\|[^\n]*===\s*['"]paused['"]\s*\|\|[^\n]*===\s*['"]ended['"]/,
     why: "승인된 적 있는 상품(판매 중 · 일시중지 · 판매 종료)을 화면에서 판정 — 서버 값(console was_approved · show_ledger · stock_left · myr_product_was_approved · 0129)을 쓴다",
-    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 시드 원장(products) · 원장 화면 대상 상품(settle §10-1)을 서버 자리에서 정한다. 그 화면이 RPC 로 바뀌면 지운다
-    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts", "apps/myr-admin/src/lib/mock/settle.svelte.ts"],
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 시드 원장(products)을 서버 자리에서 정한다. 그 화면이 RPC 로 바뀌면 지운다(원장 화면 쪽 예외는 0146 에서 지웠다)
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
   },
   {
     re: /===\s*['"](listed|live)['"][^\n]*\bsold_?[oO]ut\b|\bsold_?[oO]ut\b[^\n]*===\s*['"](listed|live)['"]/,
@@ -318,6 +316,17 @@ const MYR_MIRROR_RULES = [
     re: /['"]tracking['"][^\n]*(\|\||,)[^\n]*['"]manual['"]|['"]manual['"][^\n]*(\|\||,)[^\n]*['"]tracking['"]/,
     why: "[회수 완료]를 누를 수 있나(회수 운송장 · 직접 회수)를 TS 에서 조합 — 서버 값 phase collect(myr_claim_collect_ready · myr_admin_claim_phase · 0143)를 쓴다",
     allow: ["packages/myr-core/src/claim-rules.ts"], // ClaimPickupState · PICKUP_STATES — 서버가 보내는 값의 형식(타입 가드)
+  },
+  // 0146 제조금액 원장 읽기 — 금액 · 상환 상태는 서버 값(ledger.remaining · ledger.paid_off · state)
+  {
+    re: /\btotal\s*-\s*[\w.]*\boffset\b/,
+    why: "남은 제조금액을 화면에서 다시 계산 — 서버 값 ledger.remaining(myr_mfg_remaining · 응답 myr_admin_ledger_summary · 0146)을 쓴다",
+  },
+  {
+    re: /\bremain\w*\s*\?[^\n:]{0,12}(?:repay|상환 중)|\bremain\w*\s*(?:[!=]==?|>)\s*0\s*\?[^\n:]{0,12}(?:done|repay|상환)/,
+    why: "상환 중 · 상환 완료를 남은 금액으로 화면에서 판정 — 서버 값 state · ledger.paid_off(myr_mfg_repay_state · 0146)를 쓴다",
+    // 운영 콘솔 UI 단계의 서버 흉내(목) — 상품 시드 원장 요약(상품 목 화면). 그 목이 지워지면 예외도 지운다
+    allow: ["apps/myr-admin/src/lib/mock/products.svelte.ts"],
   },
   // 0145 예외 환불 — 버튼 · 금액은 서버 값(refund.state · refund.amount)
   {

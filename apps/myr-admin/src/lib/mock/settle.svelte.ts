@@ -86,33 +86,6 @@ export interface SettleTable {
 	empty?: string;
 }
 
-export type LedgerTab = 'all' | 'repay' | 'done' | 'none';
-export interface LedgerRow {
-	id: string;
-	thumb: { tile: string; icon: string };
-	chips: Chip[];
-	title: string;
-	sub: string;
-	bar?: { pct: number; text: string };
-	right?: string;
-	rightTone: 'plain' | 'grey';
-	rightSub?: string;
-	/** 원장이 있으면 상세 주소 · 없으면 제조금액 입력 모달(+ 줄의 [제조금액 입력]) */
-	href: string | null;
-}
-export interface LedgerDetail {
-	id: string;
-	thumb: { tile: string; icon: string };
-	title: string;
-	sub: string;
-	chips: Chip[];
-	stats: { k: string; v: string; tone?: Tone | 'plain' }[];
-	bar: { pct: number; text: string };
-	tables: SettleTable[];
-	side: { product: string; creator: string; status: Chip };
-	note: string;
-	can: { fix: boolean; void: boolean };
-}
 export interface RoundRow {
 	month: string;
 	tileText: string;
@@ -209,16 +182,6 @@ const seedLines = (): SettleLineRaw[] => [
 /** 9월분 회차 — 시안에는 10월분 상세만 있어 목록 줄만 고정값 */
 const SEPT = { lines: 9, settle: 1862400, offset: 1204800, dep: 250000, pay: 907600, paidN: 6, payN: 6 };
 
-const STATUS_CHIP: Record<CatalogProduct['status'], Chip> = {
-	draft: chip('작성 중', 'grey'),
-	review: chip('심사 대기', 'orange'),
-	live: chip('판매 중', 'mint'),
-	paused: chip('일시중지', 'grey'),
-	rejected: chip('반려', 'red'),
-	ended: chip('판매 종료', 'grey')
-};
-
-const LEDGER_COLS = { rounds: '44px 92px 72px minmax(0,1fr) 100px 100px', offsets: '90px minmax(0,1fr) 120px 130px' };
 const ROUND_COLS = 'minmax(170px,1.6fr) 100px 100px 96px 100px 196px 100px 108px';
 
 class SettleServer {
@@ -241,147 +204,15 @@ class SettleServer {
 	private get heldOpen() {
 		return this.lines.filter((l) => l.hold && !l.fixed);
 	}
-	/** 원장이 있는 상품 — 살아 있는 차수(무효 제외)로 합 · 남은 금액 · 보증금 칩 */
-	private led(productId: string) {
-		const l = this.ledgerOf(productId);
-		if (!l) return null;
-		const live = l.rounds.filter((r) => !r.void);
-		const total = live.reduce((a, r) => a + r.amount, 0);
-		const remain = Math.max(0, total - l.offset);
-		// 보증금은 제조금액을 입력할 때 운영이 따로 받아 둔다 — 입력하면 바로 보관 중 · 다 갚으면 환급 완료(시안 · 입금 확인 단계 없음)
-		const keep = live.some((r) => !r.refunded);
-		return {
-			raw: l,
-			rounds: l.rounds,
-			total,
-			offset: l.offset,
-			remain,
-			pct: total ? Math.round((l.offset / total) * 100) : 0,
-			dep: live.reduce((a, r) => a + r.amount * 0.25, 0),
-			st: (remain ? 'repay' : 'done') as 'repay' | 'done',
-			stChip: remain ? chip('상환 중', 'orange') : chip('상환 완료', 'grey'),
-			depChip: keep ? chip('보증금 보관 중', 'orange') : chip('보증금 환급 완료', 'grey')
-		};
-	}
-	/** 원장 화면이 다루는 상품 — 판매 중 · 일시중지 · (원장이 있는) 판매 종료 */
-	private get scope() {
-		return PRODUCTS.filter((p) => p.status === 'live' || p.status === 'paused' || (p.status === 'ended' && !!this.ledgerOf(p.id)));
-	}
 	/** 판매 중인데 원장이 없는 상품(보류된 줄이 있는 상품은 보류 묶음에서) */
 	private get noLedger() {
 		const held = this.heldOpen;
 		return PRODUCTS.filter((p) => p.status === 'live' && !this.ledgerOf(p.id) && !held.some((l) => l.productId === p.id));
 	}
-	private thumb(p: CatalogProduct) {
-		return { tile: p.tile, icon: p.icon };
-	}
-
 	// ───────── 홈 · 메뉴 숫자 ─────────
 
 	get counts() {
-		return { noLedger: this.noLedger.length, heldLines: this.heldOpen.length, noMfg: this.scope.filter((p) => !this.led(p.id)).length, nextAt: NEXT_AT, dday: DDAY };
-	}
-
-	// ───────── 제조 원장 목록 ─────────
-
-	get summary() {
-		return `다음 정산 ${NEXT_DAY} 오후 1시 · D-${DDAY}`;
-	}
-
-	ledgerTabs(): { id: LedgerTab; name: string; count: number; hot?: boolean }[] {
-		const all = this.scope.map((p) => this.led(p.id));
-		const n = (f: (x: ReturnType<SettleServer['led']>) => boolean) => all.filter(f).length;
-		return [
-			{ id: 'repay', name: '상환 중', count: n((x) => x?.st === 'repay') },
-			{ id: 'done', name: '상환 완료', count: n((x) => x?.st === 'done') },
-			{ id: 'none', name: '제조금액 없음', count: n((x) => !x), hot: true },
-			{ id: 'all', name: '전체', count: all.length }
-		];
-	}
-
-	ledgerList({ tab, q }: { tab: LedgerTab; q: string }): LedgerRow[] {
-		const needle = q.trim().toLowerCase();
-		return this.scope
-			.map((p) => ({ p, l: this.led(p.id), c: creatorOf(p.creatorId) }))
-			.filter(({ l }) => (tab === 'all' ? true : tab === 'none' ? !l : l?.st === tab))
-			.filter(({ p, c }) => !needle || `${p.name} ${c.name} ${c.handle}`.toLowerCase().includes(needle))
-			.map(({ p, l, c }) =>
-				l
-					? {
-							id: p.id,
-							thumb: this.thumb(p),
-							chips: [l.stChip, l.depChip],
-							title: p.name,
-							sub: `${c.name} · 제조금액 ${won(l.total)} · 상계 ${won(l.offset)}`,
-							bar: { pct: l.pct, text: `${l.pct}%` },
-							right: won(l.remain),
-							rightTone: l.remain ? 'plain' : 'grey',
-							rightSub: '남은 제조금액',
-							href: `/settle/ledger/${p.id}`
-						}
-					: {
-							id: p.id,
-							thumb: this.thumb(p),
-							chips: [chip('제조금액 확인 중', 'red')],
-							title: p.name,
-							sub: ((h) => (h ? `${c.name} · 제조금액이 없어요 · 10월분 정산금 ${won(h.settle)} 보류 중` : `${c.name} · 제조금액이 없어요 · 정산이 보류돼요`))(this.heldOpen.find((x) => x.productId === p.id)),
-							rightTone: 'grey',
-							href: null
-						}
-			);
-	}
-
-	/** 제조금액 없음 탭 위 주황 띠(시안 — 위쪽 알림 카드는 없앴다 · 제조금액이 없는 상품은 이 탭에서 한 번만) */
-	ledgerBand(tab: LedgerTab): string | null {
-		return tab === 'none' && this.scope.some((p) => !this.led(p.id)) ? '제조금액이 입력되지 않으면 정산이 보류돼요 · 정산일 전에 입력하면 다음 정산에서 지급돼요' : null;
-	}
-
-	// ───────── 제조 원장 상세 ─────────
-
-	ledger(productId: string): LedgerDetail | null {
-		const p = PRODUCTS.find((x) => x.id === productId);
-		const l = p && this.led(p.id);
-		if (!p || !l) return null;
-		const c = creatorOf(p.creatorId);
-		const ln = this.lines.find((x) => x.productId === p.id && !x.hold);
-		const prev = l.offset - (ln?.offset ?? 0);
-		const rounds: SettleTable = {
-			title: '제조 차수',
-			cols: LEDGER_COLS.rounds,
-			minW: 600,
-			head: [{ label: '차수' }, { label: '입금 확인일' }, { label: '환급' }, { label: '메모 · 입력자' }, { label: '제조금액', right: true }, { label: '보증금 (25%)', right: true }],
-			rows: l.rounds.map((r) => ({
-				strike: r.void,
-				cells: [{ t: `${r.n}차` }, r.depositAt ? { t: r.depositAt } : { t: '확인 전', tone: 'red' }, r.void ? { t: '무효', tone: 'dim' } : r.refunded ? { t: '환급 완료' } : { t: '보관 중', tone: 'grey' }, { t: `${r.memo || '메모 없음'} · ${r.by.replace('운영 ', '')}`, tone: 'grey' }, { t: won(r.amount), w: 'bold' }, { t: won(r.amount * 0.25) }]
-			}))
-		};
-		const offsets: SettleTable = {
-			title: '상계 이력',
-			cols: LEDGER_COLS.offsets,
-			minW: 520,
-			head: [{ label: '정산월' }, { label: '내용' }, { label: '상계', right: true }, { label: '남은 제조금액', right: true }],
-			rows: [...(ln && ln.offset ? [{ cells: [{ t: '10월분' }, { t: '정산금에서 상계', tone: 'grey' as const }, { t: won(ln.offset), w: 'semi' as const }, { t: won(ln.after) }] }] : []), ...(prev > 0 ? [{ cells: [{ t: '9월분까지' }, { t: '정산금에서 상계', tone: 'grey' as const }, { t: won(prev), w: 'semi' as const }, { t: won(l.total - prev) }] }] : [])],
-			empty: '아직 상계한 금액이 없어요 · 첫 정산에서 상계가 시작돼요'
-		};
-		const hasLive = l.rounds.some((r) => !r.void);
-		return {
-			id: p.id,
-			thumb: this.thumb(p),
-			title: p.name,
-			sub: `${c.name} · 제조 원장`,
-			chips: [l.stChip, l.depChip],
-			stats: [
-				{ k: '제조금액 합', v: won(l.total) },
-				{ k: '상계한 금액', v: won(l.offset) },
-				{ k: '남은 제조금액', v: won(l.remain), tone: l.remain ? 'orange' : 'plain' },
-				{ k: '보증금 (25%)', v: won(l.dep) }
-			],
-			bar: { pct: l.pct, text: `${l.pct}% 상계 · ${l.remain ? '상환 중' : '상환 완료'}` },
-			tables: [rounds, offsets],
-			side: { product: p.name, creator: `${c.name} ${c.handle}`, status: STATUS_CHIP[p.status] },
-			note: '제조금액은 매달 정산금에서 상계해요 · 다 갚으면 보증금을 그 정산에서 돌려줘요',
-			can: { fix: hasLive, void: hasLive }
-		};
+		return { noLedger: this.noLedger.length, heldLines: this.heldOpen.length, nextAt: NEXT_AT, dday: DDAY };
 	}
 
 	// ───────── 모달 문구(시안 modalDef) ─────────

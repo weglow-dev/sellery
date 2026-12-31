@@ -1,7 +1,7 @@
 -- pgTAP — 0099 판정 하나에 함수 하나(백엔드 원칙 1 · 2):
 --   1) 새 판정 함수의 권한 · 값   2) 화면이 다시 계산하지 않게 응답에 더한 값   3) "식이 지정한 함수 밖에 없다" 검사(맨 아래 — 새 함수가 같은 식을 다시 쓰면 여기서 실패한다)
 begin;
-select plan(366);
+select plan(374);
 
 -- ---------- 1. 권한 ----------
 select function_privs_are('public', 'myr_product_visible', '{myr_products,sellers}'::text[], 'authenticated', '{}'::text[], 'authenticated 는 product_visible 불가');
@@ -528,6 +528,15 @@ insert into _rules (label, pat, allowed) values
   ('교환 발주 실패 상태(운영 콘솔 상태 하나)',              $p$myr_claim_reship_state\([^)]*\)\s*=\s*'failed'$p$,                   '{myr_admin_claim_phase}'),
   ('교환 발주 잠금(잠금 시간 안에 시작한 발주)',          $p$reship_started_at\s*(<|>)$p$,                                          '{myr_claim_reship_busy}'),
   ('이벗 호출 잠금 시간(10분 — 회수 신청 · 교환 발주)',    $p$interval\s+'10 minutes'$p$,                                           '{myr_ebut_lock_wait}'),
+  -- 0146 제조금액 원장 읽기
+  ('원장 화면이 다루는 상품(판매 중 · 일시중지 · 원장 있는 판매 종료) — 상품 관리 원장 칸도 같이', $p$status\s*=\s*'ended'\s+and\s+public\.myr_mfg_has_ledger|\.ended\s+and\s+\w+\.has_ledger$p$, '{myr_product_ledger_shown}'),
+  ('원장 상환 상태(다 갚음 = 남은 제조금액 0) — 크리에이터 정산 탭 원장 카드 paid_off 도 이 함수', $p$myr_mfg_paid_off\(public\.myr_mfg_remaining\($p$, '{myr_mfg_repay_state}'),
+  ('원장 탭 상태(대상 상품의 상환 상태)',                  $p$myr_product_ledger_shown\(\w+\)\s+then\s+public\.myr_mfg_repay_state$p$, '{myr_admin_ledger_state}'),
+  ('차수 하나의 보증금 상태(무효 · 환급 완료 · 보관 중 · 입금 전)', $p$then\s+'void'$p$,                                              '{myr_mfg_batch_state}'),
+  ('상품의 보류된 정산 줄 합(정산월 목록 · 정산금) — 원장 대기 목록도 같이', $p$sum\(\s*\w+\.settle\)::integer$p$,                 '{myr_settlement_held_of}'),
+  ('상계 이력(상계가 있는 확정 줄)',                      $p$offset_amount\s*>\s*0$p$,                                           '{myr_mfg_offsets}'),
+  ('원장 요약(합 · 상계 · 남은 금액 · 갚은 비율 · 보증금) — 상품 상세 원장 칸 · 원장 목록 · 상세가 같이', $p$'pct',\s*public\.myr_mfg_repaid_pct\($p$, '{myr_admin_ledger_summary}'),
+  ('다음 정산 시각(다음 정산월의 정산 시각) — 부르는 모양과 관계없이 한 곳 · 미리보기 · 운영 콘솔은 myr_settlement_next 의 settle_at', $p$myr_settlement_settle_at\($p$, '{myr_settlement_next}'),
   -- 0145 예외 환불
   ('주문에 남은 수량이 있나(예외 환불 대상)',              $p$myr_order_left_qty\([^)]*\)\s*(<|>)\s*[01]\M$p$,                       '{myr_admin_order_refund_state}'),
   ('주문에 진행 중인 교환 · 환불 요청이 있나(예외 환불 잠금)', $p$myr_order_claim_status\([^)]*\)\s+is\s+(not\s+)?null$p$,            '{myr_admin_order_refund_state}'),

@@ -27,7 +27,7 @@
 | 2 | 크리에이터 관리 · 사업자 정보(§5-2 · §5-3) | **콘솔(2026-12-02 · 0135 읽기 · 0136 확인 완료 · 다시 입력 요청 · 0137 정지 · 복구)** — 스크립트 `myr-creators.mjs settle-*` · `suspend` · `reactivate` 와 크리에이터 콘솔 `/api/ops/settle` 은 지웠다 · 계정 연결은 아직 `account` | 계정 연결 · 정지 · 정산에 필요한 사업자 정보 확인 |
 | 2 | 교환 · 환불 운영(§8) | **이벗 회수 신청 · 회수 운송장은 자동(2026-12-04 · 0142 · 7a)** · **화면 · 회수 확인 · 환불 다시 · 운영 대행 승인(2026-12-29 · 0143 · 7b)** · **교환 발주 · 재발송 운송장 · 배송 완료로 교환 완료 · [송장 직접 입력](2026-12-30 · 0144 · 7c — 스크립트 `myr-ops.mjs` 와 샵 `/api/ops/claims` · `/api/ops/prepare` 는 지웠다)** · **예외 환불(2026-12-30 · 0145 · 7d — 주문 상세)** | 회수 확인이 있어야 환불이 나간다 |
 | 2 | 판매 상태(§4-4) | **콘솔(0130)** — 일시중지 · 다시 판매(resume) · 판매 종료 · 재고 수정 | 판매 상태는 운영만 바꾼다 |
-| 2 | 제조 원장(§10-1) | `myr-settle.mjs pending` · `mfg` · `mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held` | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
+| 2 | 제조 원장(§10-1) | **읽기는 콘솔(2026-12-31 · 0146 · 8a — 목록 · 상세 · 메뉴 배지 · 홈 칩 · 상품 관리 [원장 열기])** · 쓰기는 아직 `myr-settle.mjs mfg-add` · `mfg-deposit` · `mfg-fix` · `mfg-void` · `confirm-held`(8b 에서 [제조금액 입력] · [제조 차수 추가] · [정정]) · 읽기 스크립트 `pending` · `mfg` 는 쓰기가 붙을 때까지 둔다 | 원장 없는 상품은 정산이 보류된다 — 매월 1일 전에 채워야 한다 |
 | 2 | 지급(§11) | 자동 이체(0127 · 샵 크론) · `myr-settle.mjs retry` · `paid`(예외) · `unpaid` · `hold` · `release` | 평소 지급은 자동 이체라 운영 할 일이 없다 — 운영 조치 필요 · 결과 확인 필요 같은 예외만 토스 대시보드에서 확인하고 `retry`(다시 보내기) · `paid`(예외 기록)로 마무리 · 보류 · 해제 · 계좌 원문은 다루지 않는다(0127) |
 | 2 | 세금계산서 수취 확인(§12) | `myr-settle.mjs invoices` · `invoice-ok` · `invoice-return` | 확인해야 지급 가능이 된다(0104) · 터미널에 사업자등록번호 원문이 보인다 |
 | 3 | 월 정산(§10-2 · §10-3) | `myr-settle.mjs report` · `run`(크론 실패 때) | 매월 1일 13:00 크론이 계산 · 확정 |
@@ -84,7 +84,7 @@
     - 판정은 `myr_admin_product_console`(탭 · 탭 숫자 · 줄 종류 · 기다린 날 · 버튼 · 재고 잠금 · 원장 칸) · `myr_days_since`(지난 날 수) · `myr_product_was_approved`(승인된 적 있는 상품 — 원장 필요 · 재고 표시 · `myr_mfg_pending` 도 이것으로) — 화면 글자는 `apps/myr-admin/src/lib/product-view.ts`. 갚은 비율은 기존 `myr_mfg_repaid_pct`.
     - 바뀐 섹션 `changedSections` → `@sellery/myr-core/product-sections` `changedPayloadSections`(크리에이터 콘솔도 이것을 부른다).
     - 크리에이터 콘솔과 같이 쓰는 판정(0129): 판매 중 품절 `myr_product_sold_out_live`(운영 `console.sold_out_live` · 크리에이터 `console.soldOutLive` — 화면 `isSoldOut` 이 상태로 판정하던 것을 대신) · 심사 N일차 `myr_review_day`(크리에이터 상품 응답 `review_day` — 화면 `reviewDay` 가 날짜로 세던 것을 대신 · 한국 날짜 기준이라 자정 넘은 제출은 하루 일찍 2일차가 된다) · 반려 의견 대체 `rejectItemsOf` · 빈 줄 규칙 `comparablePayload`(둘 다 `@sellery/myr-core`). check-boundaries (h)에 같은 식 4줄(지난 날 수 · 승인된 적 있는 상품 · 판매 중 품절 · 이벗 코드 정리).
-    - 아직 없는 것: ~~처리 이력~~(0132 에서 채움) · **연락처**(열람 기록을 붙일 때) · 상품 관리 [원장 열기](§10-1 원장 화면이 아직 목) · 크리에이터 상세의 상품 표(크리에이터 화면이 아직 목이라 목 상품으로 링크된다).
+    - 아직 없는 것: ~~처리 이력~~(0132 에서 채움) · **연락처**(열람 기록을 붙일 때) · ~~상품 관리 [원장 열기]~~(0146 에서 연결 — `/settle/ledger/<상품>`) · 크리에이터 상세의 상품 표(크리에이터 화면이 아직 목이라 목 상품으로 링크된다).
 
 ## 3. 크리에이터(screens §5)
 
@@ -278,6 +278,12 @@
 
 - 계산 · 확정은 크론(매월 1일 13:00 · `myr_settlement_run`) — 화면에 [확정] 없음. 수동 실행은 크론 실패 때만(이미 있으면 already · 끝난 달만 · 순서).
 - 제조 원장: `myr_mfg_pending` · `myr_mfg_ledger` · `myr_mfg_add` · `myr_mfg_deposit` · `myr_mfg_fix`(USED · shortfall · deposit_diff) · `myr_mfg_void`(USED · REFUNDED) · 보류 확정 `myr_settlement_confirm_held`(확정해도 돈은 다음 회차 지급 건 · 0101).
+- **제조금액 원장 읽기 완료(2026-12-31 · 0146 · 작업 순서 8a)** — 목록 `/settle`(탭 상환 중 · 상환 완료 · 제조금액 없음 · 전체 · 검색 `?q=` 서버 · 제조금액 없음 탭 주황 띠 · 머리 "다음 정산 …· D-n") · 상세 `/settle/ledger/<상품>`(요약 4칸 · 상계 막대 · 제조 차수 표 · 상계 이력 · 오른쪽 패널) · 정산 메뉴 배지 · 홈 칩 "제조금액 미입력" · 상품 관리 [원장 열기]가 실데이터. 쓰기 버튼([제조금액 입력] · [제조 차수 추가] · [정정])은 "다음 단계" 안내만(8b).
+    - RPC(service_role 만): `myr_app_admin_ledgers(tab, q, now)`(거부 `BAD_TAB` · 탭 숫자는 검색과 관계없이 전체 · 정렬 = 제조금액 없음 → 상환 중(남은 금액 큰 순) → 상환 완료) · `myr_app_admin_ledger(product_id, now)`(거부 `NOT_FOUND` · 줄 + 차수 + 상계 이력 + 보증금 비율 + 다음 정산) · `myr_app_admin_ledger_counts()`(제조금액 없음 건수 — 배지 · 홈 칩).
+    - 판정 한 곳: 원장 화면 대상 `myr_product_ledger_shown`(판매 중 · 일시중지 · 원장 있는 판매 종료 — 상품 관리 `show_ledger` 도 이것) · 상환 상태 `myr_mfg_repay_state`(none · repay · done) · 탭 `myr_admin_ledger_state` · 차수 상태 `myr_mfg_batch_state`(void · refunded · held · unpaid) · 보류된 정산 `myr_settlement_held_of`(정산월 · 정산금 합 — `myr_mfg_pending` 도 이것) · 상계 이력 `myr_mfg_offsets` · 원장 요약 `myr_admin_ledger_summary`(상품 상세 원장 칸 · 목록 · 상세가 같이) · 다음 정산 `myr_admin_settle_next`(크리에이터 정산 미리보기와 같은 `myr_settlement_next` — 0146 에서 이 함수가 정산 시각 `settle_at` 까지 돌려준다 · `myr_settlement_settle_at` 을 부르는 곳은 여기 하나). 화면 글자는 `apps/myr-admin/src/lib/ledger-view.ts`.
+    - 다시 정의(계산 결과 불변): `myr_admin_product_console`(0130 · show_ledger 식 → 함수) · `myr_mfg_pending`(0129 · 보류 묶음 → `myr_settlement_held_of`) · `myr_app_admin_product`(0132 · 원장 칸 → `myr_admin_ledger_summary`) · `myr_app_seller_settlements_of_user`(0116 · 크리에이터 정산 탭 원장 카드 `paid_off` → `myr_mfg_repay_state(p.id) = 'done'` — "다 갚음" 판정의 주인이 하나) · `myr_settlement_next`(0106 · 돌려주는 칸에 `settle_at` 추가 — drop → create) · `myr_settlement_preview`(0116 · `settle_at` 을 그 값으로).
+    - 시안과 다른 한 가지: 시안은 보증금 입금 확인 단계가 없다(입력하면 바로 보관 중). DB 에는 스크립트 `mfg-add` 로 만든 "입금 확인 전" 차수가 있을 수 있어, 그런 차수는 환급 칸에 "입금 전"으로 보인다(8b 에서 입력과 동시에 보관 중으로 기록하면 새로 생기지 않는다).
+    - 목 정리: `lib/mock/settle.svelte.ts` 의 원장 목록 · 상세 흉내 · `lib/mock/products.svelte.ts` 의 원장 상세 흉내를 지웠다(월 정산 화면이 쓰는 부분은 그대로) · `check-boundaries` 의 settle 목 예외 3개도 지웠다. `SettleAmountModal`(제조금액 입력 창)은 8b 에서 실제 저장에 붙인다.
 - 회차: `myr_settlement_report`(줄 · 지급 건 · 합계 · 0103 에서 지급 완료 칸) · 줄 구분은 크리에이터 정산 탭과 같은 `myr_settlement_card_rows`.
 - 새로 만들 것: 회차 줄 단위 읽기 RPC(줄 펼쳐 보기 — 지금 보고는 줄 수만).
 

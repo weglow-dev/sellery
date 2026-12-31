@@ -178,6 +178,9 @@ const DEPOSIT_CHIP: Record<AdminLedger['deposit']['state'], Chip> = {
 	refunded: { label: '보증금 환급 완료', tone: 'grey' }
 };
 
+/** 원장 칩(상환 중 / 상환 완료 · 보증금) — 상품 관리 원장 칸 · 원장 목록 · 원장 상세가 같이 쓴다(판정은 서버 paid_off · deposit.state) */
+export const ledgerChips = (l: AdminLedger): Chip[] => [l.paid_off ? { label: '상환 완료', tone: 'grey' } : { label: '상환 중', tone: 'orange' }, DEPOSIT_CHIP[l.deposit.state]];
+
 export function manageView(d: AdminProductDetail) {
 	const r = d.row;
 	const k = r.console;
@@ -217,7 +220,7 @@ export function manageView(d: AdminProductDetail) {
 		showLedger: k.show_ledger,
 		ledger: l
 			? {
-					chips: [l.paid_off ? ({ label: '상환 완료', tone: 'grey' } as Chip) : ({ label: '상환 중', tone: 'orange' } as Chip), DEPOSIT_CHIP[l.deposit.state]],
+					chips: ledgerChips(l),
 					rows: [
 						['제조금액 합', won(l.total)],
 						['보증금', won(l.deposit.total)],
@@ -225,8 +228,8 @@ export function manageView(d: AdminProductDetail) {
 					] as [string, string][],
 					pct: l.pct,
 					barText: `${l.pct}% 상계`,
-					/** 원장 상세(§10-1)는 아직 목 화면이라 링크하지 않는다 */
-					href: null as string | null
+					/** [원장 열기] → 제조금액 원장 상세(§10-1 · 0146) */
+					href: `/settle/ledger/${r.id}` as string | null
 				}
 			: null,
 		noLedgerNote: '제조금액 원장이 없어요 · 정산일 전에 제조금액을 입력하지 않으면 정산이 보류돼요',

@@ -10,6 +10,7 @@
 	import { orderCounts } from '$lib/order-counts.svelte';
 	import { csCounts } from '$lib/cs-counts.svelte';
 	import { creatorCounts } from '$lib/creator-counts.svelte';
+	import { ledgerCounts } from '$lib/ledger-counts.svelte';
 	import { talk } from '$lib/talk-counts.svelte';
 
 	let { data, children } = $props();
@@ -20,6 +21,7 @@
 		orderCounts.real = data.orderCounts;
 		csCounts.real = data.csCounts;
 		creatorCounts.real = data.creatorCounts;
+		ledgerCounts.real = data.ledgerCounts;
 	});
 	let main: HTMLElement | undefined = $state();
 
