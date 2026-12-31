@@ -26,7 +26,7 @@ values ('00000000-0000-4000-8000-00000000fd41', '00000000-0000-4000-8000-0000000
 select is((select jsonb_agg(jsonb_build_array(public.myr_settlement_row_confirmed(r), public.myr_settlement_row_held(r)) order by r.id) from public.myr_settlement_rows r where r.seller_id = '00000000-0000-4000-8000-00000000fd11'),
           '[[false, true], [false, true], [false, true]]'::jsonb, '보류 줄 셋 — row_confirmed false · row_held true');
 select is(public.myr_mfg_offset_total('00000000-0000-4000-8000-00000000fd21'), 0, 'P 상계 합 0(확정 줄 없음)');
-select is((select jsonb_object_agg(e #>> '{product,code}', jsonb_build_array(e -> 'months', (e ->> 'settle')::int)) from jsonb_array_elements(public.myr_mfg_pending() -> 'held') e where e #>> '{product,code}' like 'pgtap-rs-%'),
+select is((select jsonb_object_agg(p.code, jsonb_build_array(public.myr_settlement_held_of(p.id) -> 'months', (public.myr_settlement_held_of(p.id) ->> 'settle')::int)) from public.myr_products p where p.code like 'pgtap-rs-%' and public.myr_settlement_held_of(p.id) is not null),
           '{"pgtap-rs-p": [["2032-05", "2032-06"], 42000], "pgtap-rs-q": [["2032-05"], 6000]}'::jsonb, '원장 대기 보류 목록 — P(5월 · 6월 4.2만) · Q(5월 6천)');
 select is((select (m #>> '{total,held}')::int from jsonb_array_elements(public.myr_app_seller_settlements_of_user('00000000-0000-4000-8000-00000000fd01', '2032-07-02 10:00+09') -> 'months') m where m ->> 'month' = '2032-05'),
           2, '정산 탭 5월 카드 — 보류 2건(P · Q)');
@@ -41,7 +41,7 @@ select is(public.myr_mfg_offset_total('00000000-0000-4000-8000-00000000fd21'), 1
 select is(public.myr_mfg_offset_total('00000000-0000-4000-8000-00000000fd21'),
           (select coalesce(sum(r.offset_amount), 0)::int from public.myr_settlement_rows r where r.product_id = '00000000-0000-4000-8000-00000000fd21' and r.status = 'confirmed'),
           '상계 합 = 상태 글자로 고른 확정 줄의 상계 합(계산 결과 불변)');
-select is((select jsonb_agg(e #>> '{product,code}') from jsonb_array_elements(public.myr_mfg_pending() -> 'held') e where e #>> '{product,code}' like 'pgtap-rs-%'),
+select is((select jsonb_agg(p.code) from public.myr_products p where p.code like 'pgtap-rs-%' and public.myr_settlement_held_of(p.id) is not null),
           '["pgtap-rs-q"]'::jsonb, '원장 대기 보류 목록 — Q 만 남는다');
 select is((select (m #>> '{total,held}')::int from jsonb_array_elements(public.myr_app_seller_settlements_of_user('00000000-0000-4000-8000-00000000fd01', '2032-07-02 10:00+09') -> 'months') m where m ->> 'month' = '2032-05'),
           1, '정산 탭 5월 카드 — 보류 1건(Q)');

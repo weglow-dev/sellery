@@ -1,20 +1,14 @@
 // MYR 정산 운영 스크립트(0087) — 운영 콘솔 myr-admin 의 "제조 원장 · 정산 · 지급"(docs/myr-admin-screens.md §10 · §11 · 만들 것 docs/myr-admin-plan.md §8 · §9) 이 생기기 전까지 터미널에서.
-// 계산 · 확정은 DB 함수(myr_settlement_run · myr_settlement_confirm_held)가 한다 — 이 스크립트는 부르고 표로 보여 줄 뿐이다. 콘솔이 생기면 지운다.
+// 계산 · 확정은 DB 함수(myr_settlement_run)가 한다 — 이 스크립트는 부르고 표로 보여 줄 뿐이다. 콘솔이 생기면 지운다.
 //
 //   node packages/db/scripts/myr-settle.mjs <cmd> [args]   (저장소 루트에서 · .env.local 의 PUBLIC_SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY)
 //
 //   ⚠ 루트 .env.local 이 로컬 Supabase 를 가리키면 로컬 DB 다. 운영은 env 를 덮어쓴다:
 //     PUBLIC_SUPABASE_URL=https://ocxppeuoiysnkwwujvko.supabase.co SUPABASE_SERVICE_ROLE_KEY=<운영 키> node … <cmd>
 //
-//   pending                                   제조 원장 대기 — 보류된 정산(상품 · 달 · 정산금) + 판매 중인데 원장이 없는 상품(다음 회차에 보류될 후보)
-//   mfg <code>                                상품의 제조 원장(차수 · 제조금액 · 보증금 입금/환급 · 남은 제조금액)
-//   mfg-add <code> <제조금액> ["메모"]           제조 차수 추가(재생산 포함) — 보증금 = 제조금액의 25% 버림 · 0 = "제조금액 없음" 명시(보류를 풀 때)
-//   mfg-deposit <code> <차수> [--date YYYY-MM-DD]   보증금 입금 확인(환급은 입금 확인된 보증금만)
-//   mfg-fix <code> <차수> <올바른 금액> "<사유>"  제조금액 정정 — 올바른 금액으로 새 차수 + 잘못된 차수 무효를 한 번에(보증금 입금 확인일도 옮긴다).
-//                                             이미 상계한 금액은 빼고 남은 만큼만 이후 회차에서 상계된다(확정된 회차는 그대로).
-//                                             올바른 금액이 이미 상계한 금액보다 작으면 거절 + 덜 지급한 차액 안내(운영이 따로 지급)
-//   mfg-void <code> <차수> "<사유>"              차수를 통째로 무효(중복 입력 등 · 지우지 않는다 · 금액을 고칠 때는 mfg-fix)
-//   confirm-held <code>                       보류된 정산 확정(그 상품의 보류 줄을 달 순서로) — 원장이 있어야 한다
+//   (제조금액 입력 · 제조 차수 추가 · 정정 · 보류 확정 · 원장 보기는 운영 콘솔 /settle · /settle/ledger/<상품>(0146 · 0147) — 명령 pending · mfg · mfg-add · mfg-deposit · mfg-fix · confirm-held 는 지웠다.
+//    보증금은 콘솔에서 입력과 동시에 보관 중으로 적힌다 · 보류된 정산은 제조금액을 입력할 때 같이 확정된다)
+//   mfg-void <code> <차수> "<사유>"              차수를 통째로 무효(중복 입력 등 · 지우지 않는다) — 화면에 없는 예외 처리. 차수 번호는 콘솔 원장 상세에서 본다 · 금액을 고칠 때는 콘솔 [정정]
 //   run [<YYYY-MM>]                           회차 수동 실행 — 달을 주지 않으면 정산할 차례인 달(크론과 같은 myr_settlement_due) · 이미 돌았으면 already
 //   report <YYYY-MM>                          회차 보고(크리에이터 · 상품별 판매 · 정산 뒤 환불 · 이월 · 정산금 · 상계 · 보증금 환급 · 지급)
 //                                             + 지급 건(상태 · 보류 이유 · 운영 메모 · 지급 가능 — 0102 서버 값 그대로)
@@ -68,7 +62,6 @@ function fail(msg) {
   console.error(`[myr-settle] ${msg}`);
   process.exit(1);
 }
-const kstDate = (iso) => new Date(Date.parse(iso) + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const won = (n) => (n == null ? "—" : `₩${Number(n).toLocaleString("ko-KR")}`);
 const MESSAGES = {
   NOT_FOUND: "없는 상품 · 차수입니다",
@@ -80,7 +73,7 @@ const MESSAGES = {
   REFUNDED: "보증금을 환급한 차수라 무효로 할 수 없습니다",
   USED: "이미 상계에 쓰인 금액이라 무효 · 정정할 수 없습니다(남은 제조금액이 상계 합계보다 작아집니다)",
   SAME_AMOUNT: "지금 금액과 같습니다",
-  NO_MFG: "제조 원장이 없습니다 — 먼저 mfg-add(0원이면 0)",
+  NO_MFG: "제조 원장이 없습니다 — 운영 콘솔 /settle 에서 [제조금액 입력]",
   NOTHING_HELD: "보류된 정산이 없습니다",
   NOT_CLOSED: "아직 끝나지 않은 달입니다",
   OUT_OF_ORDER: "더 늦은 회차가 이미 있습니다",
@@ -142,63 +135,10 @@ function month(v) {
   return `${m[1]}-${m[2]}-01`;
 }
 
-async function cmdPending() {
-  const r = await rpc("myr_mfg_pending", {});
-  console.log(`[${where}] 보류된 정산 ${r.held.length}개 상품`);
-  for (const h of r.held) console.log(`  ${h.product.code.padEnd(32)} ${h.seller.handle.padEnd(18)} ${h.months.join(",").padEnd(16)} 정산금 ${won(h.settle)}  → mfg-add 뒤 confirm-held ${h.product.code}`);
-  console.log(`판매 중인데 제조 원장이 없는 상품 ${r.no_ledger.length}개(다음 회차에 보류)`);
-  for (const p of r.no_ledger) console.log(`  ${p.product.code.padEnd(32)} ${p.seller.handle.padEnd(18)} ${p.status}`);
-}
-async function printLedger(id) {
-  const l = await rpc("myr_mfg_ledger", { p_product_id: id });
-  console.log(`[${where}] ${l.product.code} · ${l.product.name}`);
-  for (const b of l.batches)
-    console.log(
-      `  ${String(b.seq).padStart(2)}차 ${won(b.amount).padStart(12)}  보증금 ${won(b.deposit_amount).padStart(10)} ${b.deposit_paid_at ? `입금 ${kstDate(b.deposit_paid_at)}` : "미입금"}${b.deposit_refunded ? " · 환급됨" : ""}` +
-        `${b.voided_at ? `  [무효: ${b.void_reason}]` : ""}${b.note ? `  ${b.note}` : ""}`,
-    );
-  console.log(`  합계 ${won(l.total)} · 상계 ${won(l.offset)} · 남은 제조금액 ${won(l.remaining)} · 보증금 입금 ${won(l.deposit_paid)} · 환급 ${won(l.deposit_refunded)}`);
-}
-async function cmdMfg() {
-  const p = await productId(args[0]);
-  await printLedger(p.id);
-}
-async function cmdMfgAdd() {
-  const p = await productId(args[0]);
-  const amount = Number(args[1]);
-  if (!Number.isInteger(amount) || amount < 0) fail("제조금액은 0 이상 정수(원)");
-  const r = check(await rpc("myr_mfg_add", { p_product_id: p.id, p_amount: amount, p_note: args[2] ?? null, p_actor: "script" }));
-  console.log(`[${where}] ${p.code} ${r.batch.seq}차 ${won(r.batch.amount)} · 보증금 ${won(r.batch.deposit_amount)} · 남은 제조금액 ${won(r.remaining)}`);
-}
-async function cmdMfgDeposit() {
-  const p = await productId(args[0]);
-  const seq = Number(args[1]);
-  const date = flags.date ? new Date(`${flags.date}T00:00:00+09:00`).toISOString() : null;
-  if (flags.date && Number.isNaN(Date.parse(date))) fail("--date 형식은 YYYY-MM-DD");
-  const r = check(await rpc("myr_mfg_deposit", { p_product_id: p.id, p_seq: seq, p_paid_at: date ?? new Date().toISOString() }));
-  console.log(`[${where}] ${p.code} ${r.batch.seq}차 보증금 ${won(r.batch.deposit_amount)} 입금 확인`);
-}
 async function cmdMfgVoid() {
   const p = await productId(args[0]);
   const r = check(await rpc("myr_mfg_void", { p_product_id: p.id, p_seq: Number(args[1]), p_reason: args[2] ?? "", p_actor: "script" }));
   console.log(`[${where}] ${p.code} ${args[1]}차 무효 · 남은 제조금액 ${won(r.remaining)}`);
-}
-async function cmdMfgFix() {
-  const p = await productId(args[0]);
-  const seq = Number(args[1]);
-  const amount = Number(args[2]);
-  if (!Number.isInteger(seq) || seq < 1) fail("차수는 1 이상 정수");
-  if (!Number.isInteger(amount) || amount < 0) fail("올바른 제조금액은 0 이상 정수(원)");
-  const r = check(await rpc("myr_mfg_fix", { p_product_id: p.id, p_seq: seq, p_amount: amount, p_reason: args[3] ?? "", p_actor: "script" }));
-  console.log(`[${where}] ${p.code} ${r.voided_seq}차 무효 → ${r.batch.seq}차 ${won(r.batch.amount)}(보증금 ${won(r.batch.deposit_amount)}${r.batch.deposit_paid_at ? " · 입금 확인 옮김" : ""}) · 남은 제조금액 ${won(r.remaining)}`);
-  if (r.deposit_diff > 0) console.log(`  보증금을 ${won(r.deposit_diff)} 더 받은 상태입니다 — 크리에이터에게 따로 돌려주세요(정산 환급은 새 보증금 기준)`);
-  if (r.deposit_diff < 0) console.log(`  보증금이 ${won(-r.deposit_diff)} 모자랍니다 — 추가로 받거나 입금 확인을 다시 하세요`);
-  await printLedger(p.id);
-}
-async function cmdConfirmHeld() {
-  const p = await productId(args[0]);
-  const r = check(await rpc("myr_settlement_confirm_held", { p_product_id: p.id, p_actor: "script" }));
-  console.log(`[${where}] ${p.code} 보류 ${r.confirmed}개 확정 · 지급 ${won(r.payout)}`);
 }
 async function cmdRun() {
   // 달을 주지 않으면 정산할 차례인 달(크론과 같은 myr_settlement_due)
@@ -305,13 +245,7 @@ async function cmdInvoiceReturn() {
 }
 
 const COMMANDS = {
-  pending: cmdPending,
-  mfg: cmdMfg,
-  "mfg-add": cmdMfgAdd,
-  "mfg-deposit": cmdMfgDeposit,
-  "mfg-fix": cmdMfgFix,
   "mfg-void": cmdMfgVoid,
-  "confirm-held": cmdConfirmHeld,
   run: cmdRun,
   report: cmdReport,
   hold: cmdHold,
@@ -325,7 +259,7 @@ const COMMANDS = {
 };
 const fn = COMMANDS[cmd];
 if (!fn) {
-  console.error("사용법: node packages/db/scripts/myr-settle.mjs <pending|mfg|mfg-add|mfg-deposit|mfg-fix|mfg-void|confirm-held|run|report|hold|release|retry|paid|unpaid|invoices|invoice-ok|invoice-return> … (파일 머리말 참고)");
+  console.error("사용법: node packages/db/scripts/myr-settle.mjs <mfg-void|run|report|hold|release|retry|paid|unpaid|invoices|invoice-ok|invoice-return> … (파일 머리말 참고)");
   process.exit(2);
 }
 await fn();

@@ -4,13 +4,10 @@
  *  승인 · 반려 · 일시중지 · 다시 판매 · 판매 종료 · 수정본 · 재고 수정 · 이벗 상품코드는 2026-12-01 실서버(0130 · lib/product-actions.ts · /api/products/[id]/*). */
 import { won } from '../format';
 import { groupbuys } from './groupbuys.svelte';
-import { ME, NOW, seedCreators } from './seed';
+import { seedCreators } from './seed';
 import type { Chip, LedgerRaw, LedgerRound, LogEntry, ProductOpinion, ProductRaw, ProductStatus, SecItem, SecNo } from './types';
 
 const CREATORS = new Map(seedCreators().map((c) => [c.id, c]));
-const me = () => `${ME.role} ${ME.name}`;
-const stamp = () => `11월 17일 ${NOW.time}`;
-const TODAY_LABEL = '11월 17일';
 
 /** 섹션 이름(크리에이터 콘솔 상품 등록 8단계와 같은 순서) */
 const SEC_NAME: Record<SecNo, string> = { 0: '전체', 1: '기본 정보', 2: '레시피 노트', 3: '왜 만들었나요', 4: '성분', 5: '섭취법', 6: '제품 정보', 7: 'FAQ' };
@@ -28,8 +25,6 @@ const QUICK: { label: string; text: string }[] = [
 	{ label: '사진 해상도', text: '대표 사진 해상도가 낮아요. 1200px 이상으로 다시 올려 주세요.' }
 ];
 
-/** 제조금액 입력 — 숫자만 · ₩10,000 이상(서버 판정 자리 · 0087 myr_mfg_add 의 금액 검사) */
-const MFG_MIN = 10000;
 /** 보증금 = 제조금액의 25%(서버 판정 자리 · 0087) — 이 파일 안에서도 이 함수 하나만 쓴다 */
 const depositOf = (amount: number) => Math.round(amount / 4 / 100) * 100;
 
@@ -264,9 +259,6 @@ class ProductsServer {
 		const c = CREATORS.get(id)!;
 		// 연락처 원문은 [보기] 때만 쓴다(기능 단계에서 열람 API · 기록)
 		return { name: c.name, handle: c.handle, phone: c.phoneMasked, phoneRaw: c.phoneMasked.replace('****', '2048'), initial: c.initial, avatarBg: c.avatarBg, channel: '인스타그램' };
-	}
-	private patch(id: string, f: (p: ProductRaw) => Partial<ProductRaw>, text: string) {
-		this.raw = this.raw.map((p) => (p.id === id ? { ...p, ...f(p), log: [...p.log, { at: stamp(), text, who: me() }] } : p));
 	}
 	private openRev = (p: ProductRaw) => !!p.rev && approved(p.status);
 	private waiting = (p: ProductRaw) => p.status === 'review' || this.openRev(p);
@@ -581,43 +573,6 @@ class ProductsServer {
 		this.setOpText(id, sel, next);
 		return null;
 	}
-	// ───────── 입력 확인 · 동작(RPC 자리) — 거절은 문구로 돌려준다 ─────────
-
-	/** 제조금액 입력 — 숫자만 · ₩10,000 이상 */
-	private amountOf(input: string): { ok: boolean; n: number; msg: string | null } {
-		const t = input.replace(/[,\s₩]/g, '');
-		if (!t) return { ok: false, n: 0, msg: '제조금액을 적어 주세요' };
-		if (!/^\d+$/.test(t)) return { ok: false, n: 0, msg: '제조금액은 숫자로 적어 주세요' };
-		const n = Number(t);
-		if (n < MFG_MIN) return { ok: false, n, msg: `제조금액이 너무 작아요 — ${won(MFG_MIN)} 이상으로 적어 주세요` };
-		return { ok: true, n, msg: null };
-	}
-	/** 제조금액 칸 안내 — 적으면 보증금(25%)을 보여 준다 */
-	private amountHint(input: string) {
-		const a = this.amountOf(input);
-		return a.ok ? `보증금 (25%) ${won(depositOf(a.n))} · 입력하면 바로 보관 중으로 기록돼요` : '보증금은 제조금액의 25%로 자동 계산해요';
-	}
-
-	/** [정정] 창 제조금액 칸 안내 — 금액을 바꾸면 보증금 변화(시안 "보증금 (25%) ₩… → ₩…") */
-	fixHint(before: number, amountIn: string) {
-		const a = this.amountOf(amountIn);
-		return a.ok && a.n !== before ? `보증금 (25%) ${won(depositOf(before))} → ${won(depositOf(a.n))}` : undefined;
-	}
-
-	/** 제조금액 입력(원장이 없는 판매 중 상품 · §10-1) — 1차를 만든다 */
-	ledgerHint(amountIn: string) {
-		return this.amountHint(amountIn);
-	}
-	addLedger(id: string, amountIn: string, memo: string): { ok: boolean; msg: string } {
-		const p = this.find(id);
-		if (!p || !approved(p.status)) return { ok: false, msg: '상품 상태가 바뀌었어요 · 목록에서 다시 열어 주세요' };
-		if (p.ledger) return { ok: false, msg: '이미 원장이 있어요 · 원장에서 제조 차수를 추가해 주세요' };
-		const a = this.amountOf(amountIn);
-		if (!a.ok) return { ok: false, msg: a.msg! };
-		this.patch(id, () => ({ ledger: { rounds: [rd(1, a.n, TODAY_LABEL, false, memo.trim(), me())], offsets: [] } }), `제조금액 입력 · 1차 ${won(a.n)}`);
-		return { ok: true, msg: `1차 제조금액 ${won(a.n)}을 더했어요 · 보증금 ${won(depositOf(a.n))} 보관 중` };
-	}
-
 }
 
 export const products = new ProductsServer();

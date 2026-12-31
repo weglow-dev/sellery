@@ -90,6 +90,9 @@ describe('문구', () => {
 		expect(reviewMessage('WRONG_STATUS')).toContain('상태가 바뀌었어요');
 		expect(reviewMessage('STOCK_LOCKED')).toContain('이벗');
 		expect(reviewMessage('MFG_REQUIRED')).toBe('제조금액을 적어 주세요');
+		// 0147 — 승인의 제조금액도 원장 입력과 같은 범위 · 한도는 거절 응답 값
+		expect(reviewMessage('BAD_AMOUNT', 500000000, 10000)).toBe('제조금액은 ₩10,000 이상 ₩500,000,000 이하로 적어 주세요');
+		expect(reviewMessage('BAD_AMOUNT')).toBe('제조금액을 확인해 주세요');
 		expect(reviewMessage('NO_CHANGE')).toBe('바뀐 내용이 없어요');
 		expect(reviewMessage('???')).toContain('잠시 후');
 	});

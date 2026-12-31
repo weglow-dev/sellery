@@ -3,6 +3,7 @@
  * 판정(어느 상태에서 어떤 버튼이 되나 · 재고 한도 · 이벗 코드 형식 · 원장)은 서버 RPC(`myr_app_admin_review_product` · `myr_app_admin_set_stock`)가 한다.
  * 여기서 보는 것은 입력 형식뿐이다 — 숫자인지 · 필수 칸(백엔드 원칙 1 예외). 재고 한도 숫자는 거절 응답의 `max` 로 받는다.
  */
+import { won } from './format';
 
 export type ProductDecision = 'approve' | 'reject' | 'pause' | 'resume' | 'end';
 export type RevisionDecision = 'approve' | 'reject';
@@ -81,8 +82,11 @@ export function approveFormError(f: { stock: string; mfg: string; ebut: string }
 	return null;
 }
 
-/** 서버 거절 코드 → 운영자에게 보일 문구(max 는 거절 응답의 한도) */
-export function reviewMessage(code: string | undefined, max?: number): string {
+/** 제조금액 범위 거절 문구 — 한도는 거절 응답 값(BAD_AMOUNT 의 min · max · 0147 myr_mfg_amount_ok). 상품 승인 · 원장 입력 · 정정이 같이 쓴다 */
+export const amountRangeMessage = (min?: number, max?: number) => (min != null && max != null ? `제조금액은 ${won(min)} 이상 ${won(max)} 이하로 적어 주세요` : '제조금액을 확인해 주세요');
+
+/** 서버 거절 코드 → 운영자에게 보일 문구(max · min 은 거절 응답의 한도) */
+export function reviewMessage(code: string | undefined, max?: number, min?: number): string {
 	switch (code) {
 		case 'WRONG_STATUS':
 			return '상품 상태가 바뀌었어요 · 화면을 새로 고쳐 주세요';
@@ -101,7 +105,7 @@ export function reviewMessage(code: string | undefined, max?: number): string {
 		case 'MFG_REQUIRED':
 			return '제조금액을 적어 주세요';
 		case 'BAD_AMOUNT':
-			return '제조금액을 확인해 주세요';
+			return amountRangeMessage(min, max);
 		case 'STOCK_LOCKED':
 			return '이벗 상품코드가 등록된 상품은 재고를 이벗에서 가져와요';
 		case 'NO_CHANGE':
@@ -156,7 +160,7 @@ export const toReviewItems = (ops: { sec: number; text: string }[]): ReviewItem[
 
 /** fetch 응답 → { ok, msg, data } — 거절이면 문구를 붙인다 */
 export async function readActionResponse<T extends Record<string, unknown>>(res: Response): Promise<{ ok: true; data: T } | { ok: false; msg: string }> {
-	const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; code?: string; message?: string; max?: number }) | null;
+	const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; code?: string; message?: string; max?: number; min?: number }) | null;
 	if (res.ok && data?.ok) return { ok: true, data };
-	return { ok: false, msg: data?.message ?? reviewMessage(data?.code, data?.max) };
+	return { ok: false, msg: data?.message ?? reviewMessage(data?.code, data?.max, data?.min) };
 }

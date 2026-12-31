@@ -80,7 +80,11 @@ export type AdminProductLog = {
 	at: string;
 	by: 'operator' | 'creator';
 	action: string;
-	detail: { reason?: string; items?: number; stock_left?: number; ebut_code?: string; mfg_amount?: number; before?: number | string; after?: number | string };
+	/** 제조금액 원장 기록(0147 mfg_add · mfg_fix · mfg_note) — seq · from_seq · amount · deposit · first · held_confirmed */
+	detail: {
+		reason?: string; items?: number; stock_left?: number; ebut_code?: string; mfg_amount?: number; before?: number | string; after?: number | string;
+		seq?: number; from_seq?: number; amount?: number; deposit?: number; first?: boolean; held_confirmed?: number;
+	};
 };
 
 /* ---------------- 공통 글자 ---------------- */
@@ -284,6 +288,14 @@ export function logText(e: Pick<AdminProductLog, 'action' | 'detail'>): string {
 			return `재고 수정 · ${count(d.before)} → ${count(d.after)}`;
 		case 'ebut_code':
 			return d.before === undefined ? `이벗 상품코드 입력 · ${d.after}` : d.after === undefined ? `이벗 상품코드 지움 · ${d.before}` : `이벗 상품코드 수정 · ${d.before} → ${d.after}`;
+		case 'mfg_add':
+			return [`${d.first ? '제조금액 입력' : '제조 차수 추가'} · ${d.seq}차 ${won(Number(d.amount))}`, d.deposit !== undefined ? `보증금 ${won(d.deposit)}` : null, d.held_confirmed ? `보류된 정산 ${d.held_confirmed}건 확정` : null]
+				.filter(Boolean)
+				.join(' · ');
+		case 'mfg_fix':
+			return `제조금액 정정 · ${d.from_seq}차 ${won(Number(d.before))} → ${d.seq}차 ${won(Number(d.amount))}`;
+		case 'mfg_note':
+			return `제조 차수 메모 수정 · ${d.seq}차`;
 		default:
 			return LOG_PLAIN[e.action] ?? e.action;
 	}
